@@ -71,3 +71,58 @@ fn errors_are_tool_errors_not_crashes() {
     assert_eq!(r["result"]["isError"], true);
     assert!(s.handle_line("{not json").unwrap().contains("-32700"));
 }
+
+#[test]
+fn vnccad_prompts_and_connection() {
+    let mut s = Server::new(Box::new(Headless::default()));
+    let init = call(&mut s, 1, "initialize", json!({"protocolVersion": "2025-06-18"}));
+    assert!(init["result"]["capabilities"]["prompts"].is_object());
+    let list = call(&mut s, 2, "prompts/list", json!({}));
+    let names: Vec<&str> = list["result"]["prompts"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    assert!(names.contains(&"trac_doc") && names.contains(&"trac_ngang"), "{names:?}");
+    let got = call(&mut s, 3, "prompts/get", json!({"name": "trac_doc", "arguments": {"bang_coc": "H1\tKm0+100\t3.1\t6.8"}}));
+    let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.contains("H1\tKm0+100") && !text.contains("{bang_coc}"), "{text}");
+    assert_eq!(call(&mut s, 4, "prompts/get", json!({"name": "nope"}))["error"]["code"], -32602);
+    let c = tool(&mut s, "connection", json!({}));
+    assert_eq!(c["window"], false);
+}
+
+#[test]
+fn vnccad_recipe_runs_headless() {
+    // What the trac_doc prompt asks for, end to end through MCP.
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: Some(|d, space, opts| cadcraft_io::plot(d, space, opts).map_err(|e| e.to_string())),
+    });
+    let mut s = Server::new(Box::new(Headless::default()));
+    tool(&mut s, "new_drawing", json!({"metric": true}));
+    tool(&mut s, "execute", json!({"command": "vnlayers", "params": {"set": "duong"}}));
+    tool(&mut s, "execute", json!({"command": "tracdoc", "params": {"data": "H0\tKm0+000\t2.0\t3.0\nH1\tKm0+100\t3.1\t3.5\nH2\tKm0+200\t2.5\t4.0"}}));
+    let d = tool(&mut s, "inspect_drawing", json!({}));
+    assert!(d.to_string().contains("H1"), "profile labels missing");
+    let dir = std::env::temp_dir().join(format!("vnccad-mcp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for ext in ["dwg", "pdf"] {
+        let p = dir.join(format!("td.{ext}"));
+        tool(&mut s, "save", json!({"path": p.to_string_lossy()}));
+        assert!(std::fs::metadata(&p).map(|m| m.len() > 100).unwrap_or(false), "{ext} not written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn link_file_parsing_is_strict() {
+    use crate::link::{Link, new_token};
+    let l = Link { port: 51234, token: new_token(), pid: 7 };
+    assert_eq!(l.token.len(), 32);
+    assert_ne!(new_token(), new_token());
+    assert_eq!(Link::parse(&l.to_json().to_string()), Some(l.clone()));
+    assert_eq!(l.addr(), "127.0.0.1:51234");
+    assert!(Link::parse("").is_none());
+    assert!(Link::parse(r#"{"port":0,"token":"ab"}"#).is_none());
+    assert!(Link::parse(r#"{"port":70000,"token":"ab"}"#).is_none());
+    assert!(Link::parse(r#"{"port":5000,"token":"a b"}"#).is_none());
+    assert!(Link::parse(r#"{"port":5000}"#).is_none());
+}

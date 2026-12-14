@@ -23,7 +23,8 @@ pub fn tool_definitions(has_ui: bool) -> Value {
         json!({"name": "new_drawing", "description": "Create a new drawing (imperial by default, or metric).",
             "inputSchema": {"type": "object", "properties": {"metric": {"type": "boolean"}}}}),
         json!({"name": "open", "description": "Open a DXF file.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}),
-        json!({"name": "save", "description": "Save the drawing (DXF; .svg/.png export by extension).", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}}),
+        json!({"name": "save", "description": "Save the drawing. The format follows the extension: .dwg (AutoCAD 2018 DWG), .dxf, .pdf, .svg or .png.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}}),
+        json!({"name": "connection", "description": "Where commands go right now: the VNCCad window the user shared (window: true) or a hidden session (window: false). Call this first; if it is hidden and the user expects to see the drawing, ask them to turn on Tools > Kết nối Claude > Cho Claude điều khiển in VNCCad.", "inputSchema": {"type": "object", "properties": {}}}),
         json!({"name": "cancel", "description": "Press Escape: cancel the running command (or clear the selection).", "inputSchema": {"type": "object", "properties": {}}}),
     ];
     if has_ui {
@@ -66,6 +67,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> Value {
         "open" => b.call("app.open", a),
         "save" => b.call("app.save", a),
         "cancel" => b.call("cmdline.key", json!({"key": "escape"})),
+        "connection" => Ok(b.status()),
         "screenshot" => b.call("ui.screenshot", a),
         "ui_inspect" => b.call("ui.inspect", json!({})),
         "ui_click" => b.call("ui.pointer", a),

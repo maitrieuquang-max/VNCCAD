@@ -47,6 +47,11 @@ pub struct UiState {
     /// VNCCad: the road / bridge tools dialog (profile, sections, quantities, layers).
     #[serde(skip)]
     pub road: Option<RoadDialog>,
+    /// VNCCad: the "Kết nối Claude" dialog is showing; the last message it shows.
+    #[serde(skip)]
+    pub claude_dialog: bool,
+    #[serde(skip)]
+    pub claude_msg: String,
     /// VNCCad: the "attach an open drawing as a reference" chooser is showing.
     #[serde(skip)]
     pub xattach_pick: bool,
@@ -76,6 +81,8 @@ impl Default for UiState {
     fn default() -> Self {
         UiState {
             road: None,
+            claude_dialog: false,
+            claude_msg: String::new(),
             xattach_pick: false,
             show_toolsets: true,
             show_palettes: true,
@@ -120,6 +127,18 @@ pub struct Services {
     /// VNCCad: small preferences kept between runs (tool palette…): read and write by key.
     pub prefs_get: Option<Box<dyn Fn(&str) -> Option<String>>>,
     pub prefs_set: Option<Box<dyn Fn(&str, &str)>>,
+    /// VNCCad (desktop): open the loopback control port for Claude and publish its link file.
+    pub enable_claude: Option<Box<dyn Fn() -> Result<ClaudeLink, String>>>,
+    /// VNCCad (desktop): add VNCCad to the Claude Desktop app; returns a message for the user.
+    pub install_claude: Option<Box<dyn Fn() -> Result<String, String>>>,
+}
+
+/// VNCCad: an open control port that Claude (through `vnccad-cli mcp --auto`) can drive.
+pub struct ClaudeLink {
+    pub rx: Receiver<ControlRequest>,
+    pub port: u16,
+    /// Close the port and remove the link file.
+    pub stop: Box<dyn FnOnce()>,
 }
 
 pub struct CadApp {
@@ -131,6 +150,8 @@ pub struct CadApp {
     pub status: Option<(String, f64)>,
     pub integrated_titlebar: bool,
     control_rx: Option<Receiver<ControlRequest>>,
+    /// VNCCad: the port and the stopper of the control port shared with Claude, while shared.
+    claude: Option<(u16, Box<dyn FnOnce()>)>,
     pending_shots: Vec<(u64, Option<String>, std::sync::mpsc::Sender<Value>, f64)>,
     queued_shots: Vec<(u64, f64, u32)>,
     shot_token: u64,
@@ -163,6 +184,7 @@ impl CadApp {
             status: None,
             integrated_titlebar: false,
             control_rx: None,
+            claude: None,
             pending_shots: Vec::new(),
             queued_shots: Vec::new(),
             shot_token: 0,
@@ -189,6 +211,38 @@ impl CadApp {
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {
         self.control_rx = Some(rx);
         self
+    }
+
+    /// VNCCad: start sharing this window with Claude through `link` (replaces any earlier one).
+    pub fn set_claude(&mut self, link: ClaudeLink) {
+        self.stop_claude();
+        self.control_rx = Some(link.rx);
+        self.claude = Some((link.port, link.stop));
+    }
+
+    /// VNCCad: the control port Claude can use, while this window is shared.
+    pub fn claude_port(&self) -> Option<u16> {
+        self.claude.as_ref().map(|c| c.0)
+    }
+
+    /// VNCCad: share this window with Claude (no-op if already shared).
+    pub fn start_claude(&mut self) -> Result<u16, String> {
+        if let Some(p) = self.claude_port() {
+            return Ok(p);
+        }
+        let f = self.services.enable_claude.as_ref().ok_or("Chỉ bản VNCCad cài trên máy tính (Windows) mới cho Claude điều khiển được.")?;
+        let link = f()?;
+        let port = link.port;
+        self.set_claude(link);
+        Ok(port)
+    }
+
+    /// VNCCad: stop sharing this window with Claude.
+    pub fn stop_claude(&mut self) {
+        if let Some((_, stop)) = self.claude.take() {
+            stop();
+            self.control_rx = None;
+        }
     }
 
     /// Run a command programmatically (or a UI command).
@@ -420,6 +474,7 @@ impl CadApp {
         autosave::recovery_dialog(self, ui.ctx());
         xattach_dialog(self, ui.ctx());
         road_dialog(self, ui.ctx());
+        claude_dialog(self, ui.ctx());
         dcl_ui::show(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
     }
@@ -610,6 +665,59 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
         if app.run(cmd, params).is_ok() && cmd != "vnlayers" {
             app.canvas.zoom_pending = true;
         }
+    }
+}
+
+/// VNCCad: "Kết nối Claude": share this window with Claude and set up Claude Desktop.
+fn claude_dialog(app: &mut CadApp, ctx: &egui::Context) {
+    if !app.ui.claude_dialog {
+        return;
+    }
+    let mut open = true;
+    let mut action: Option<&'static str> = None;
+    let desktop = app.services.enable_claude.is_some();
+    let port = app.claude_port();
+    egui::Window::new("Kết nối Claude").open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
+        if !desktop {
+            ui.label("Claude chỉ điều khiển được bản VNCCad cài trên máy tính (Windows).");
+            ui.label("Trên bản web, hãy dùng VNCCad bản Windows rồi mở lại hộp thoại này.");
+            return;
+        }
+        ui.label("Bước 1 (làm một lần): thêm VNCCad vào ứng dụng Claude Desktop.");
+        if ui.button("Cài vào Claude Desktop").clicked() {
+            action = Some("install");
+        }
+        ui.add_space(6.0);
+        ui.label("Bước 2: cho Claude vẽ vào cửa sổ này.");
+        match port {
+            Some(p) => {
+                ui.colored_label(egui::Color32::from_rgb(70, 170, 90), format!("Claude đang điều khiển được VNCCad (cổng 127.0.0.1:{p})."));
+                if ui.button("Ngừng cho Claude điều khiển").clicked() {
+                    action = Some("off");
+                }
+            }
+            None => {
+                ui.label("Đang tắt: Claude chỉ vẽ trên một bản vẽ ẩn.");
+                if ui.button("Cho Claude điều khiển VNCCad").clicked() {
+                    action = Some("on");
+                }
+            }
+        }
+        ui.add_space(6.0);
+        ui.small(
+            "Chỉ chương trình trên máy này, có mã phiên VNCCad vừa tạo, mới điều khiển được. Mọi thay đổi của Claude đều hoàn tác được bằng Undo.",
+        );
+        if !app.ui.claude_msg.is_empty() {
+            ui.separator();
+            ui.label(app.ui.claude_msg.as_str());
+        }
+    });
+    if !open {
+        app.ui.claude_dialog = false;
+        app.ui.claude_msg.clear();
+    }
+    if let Some(a) = action {
+        let _ = menus::run_ui_command(app, "claude", &json!({ "action": a }));
     }
 }
 

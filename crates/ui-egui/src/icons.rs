@@ -139,6 +139,8 @@ pub enum Icon {
     Distance,
     Area,
     List,
+    /// VNCCad: "Kết nối Claude" (a speech bubble with a four-point spark).
+    Ai,
 }
 
 struct Pen<'a> {
@@ -882,6 +884,10 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, dim: bool) {
                 pen.fill_c(5.0, y, 1.2, b);
                 pen.l(8.0, y, 20.0, y);
             }
+        }
+        Ai => {
+            pen.poly(&[(3.0, 4.0), (21.0, 4.0), (21.0, 16.0), (11.0, 16.0), (6.0, 20.5), (7.0, 16.0), (3.0, 16.0)], true, b);
+            pen.poly(&[(12.0, 5.5), (13.3, 8.7), (16.5, 10.0), (13.3, 11.3), (12.0, 14.5), (10.7, 11.3), (7.5, 10.0), (10.7, 8.7)], true, a);
         }
     }
 }

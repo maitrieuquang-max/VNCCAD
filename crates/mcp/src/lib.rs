@@ -9,10 +9,12 @@
 #![forbid(unsafe_code)]
 
 mod backend;
+pub mod install;
+pub mod link;
 mod server;
 mod tools;
 
-pub use backend::{Backend, Headless, Remote};
+pub use backend::{Auto, Backend, Headless, Remote};
 pub use server::{PROTOCOL_VERSION, Server};
 
 #[cfg(test)]

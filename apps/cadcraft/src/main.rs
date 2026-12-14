@@ -3,8 +3,11 @@
 //! Usage: `cadcraft [--control <port>] [--sample] [files…]`
 //!
 //! `--control <port>` (or `CADCRAFT_CONTROL_PORT`) starts a localhost JSON-lines control server:
-//! `{"id":1,"method":"cmdline.input","params":{"text":"circle 0,0 5"}}` → `{"id":1,"ok":true,…}`.
-//! See `cadcraft_ui_egui::control` for the methods.
+//! `{"id":1,"token":"…","method":"cmdline.input","params":{"text":"circle 0,0 5"}}` →
+//! `{"id":1,"ok":true,…}`. VNCCad: the same server is started from Tools > Kết nối Claude (on
+//! a free port). Either way the port and a fresh token are written to the link file that
+//! `vnccad-cli mcp --auto` reads (see `cadcraft_mcp::link`). See `cadcraft_ui_egui::control`
+//! for the methods.
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -14,7 +17,7 @@ mod control_server;
 mod native_menu;
 
 use cadcraft_engine::Session;
-use cadcraft_ui_egui::{CadApp, Services};
+use cadcraft_ui_egui::{CadApp, ClaudeLink, Services};
 
 struct App(CadApp, #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>);
 
@@ -34,6 +37,10 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
+    fn on_exit(&mut self) {
+        // VNCCad: close the Claude control port and remove its link file.
+        self.0.stop_claude();
+    }
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.0.raw_input_hook(raw);
         self.0.intercept_keys(ctx, raw);
@@ -52,7 +59,36 @@ pub fn install_io() {
     });
 }
 
-fn services() -> Services {
+/// VNCCad: open the control port on `port` (0 = any free port) with a fresh token and publish
+/// the link file for `vnccad-cli mcp --auto`.
+fn share_with_claude(port: u16, ctx: egui::Context) -> Result<ClaudeLink, String> {
+    let token = cadcraft_mcp::link::new_token();
+    let running = control_server::start(port, ctx, token.clone())?;
+    let stop_server = running.stopper();
+    let link = cadcraft_mcp::link::Link { port: running.port, token, pid: std::process::id() };
+    if let Err(e) = link.write() {
+        stop_server();
+        return Err(format!("không ghi được tệp kết nối cho Claude: {e}"));
+    }
+    eprintln!("VNCCad: Claude control port 127.0.0.1:{}", running.port);
+    Ok(ClaudeLink {
+        rx: running.rx,
+        port: running.port,
+        stop: Box::new(move || {
+            stop_server();
+            link.remove_if_mine();
+        }),
+    })
+}
+
+fn install_claude_desktop() -> Result<String, String> {
+    let cli = cadcraft_mcp::install::cli_next_to_exe()
+        .ok_or("Không thấy vnccad-cli.exe cạnh VNCCad.exe. Hãy giải nén đủ cả thư mục VNCCad rồi thử lại.")?;
+    let files = cadcraft_mcp::install::install(&cli)?;
+    Ok(cadcraft_mcp::install::success_message(&files))
+}
+
+fn services(ctx: egui::Context) -> Services {
     Services {
         pick_open: Some(Box::new(|| {
             rfd::FileDialog::new()
@@ -111,6 +147,8 @@ fn services() -> Services {
                 let _ = std::fs::write(p, v);
             }
         })),
+        enable_claude: Some(Box::new(move || share_with_claude(0, ctx.clone()))),
+        install_claude: Some(Box::new(install_claude_desktop)),
     }
 }
 
@@ -162,14 +200,16 @@ fn main() -> eframe::Result {
         "CADCraft",
         options,
         Box::new(move |cc| {
-            let mut app = CadApp::new(Session::empty(), services());
+            let mut app = CadApp::new(Session::empty(), services(cc.egui_ctx.clone()));
             app.integrated_titlebar = cfg!(target_os = "macos");
             if let Some(rs) = &cc.wgpu_render_state {
                 app.set_wgpu(rs);
             }
             if let Some(port) = control_port {
-                let rx = control_server::start(port, cc.egui_ctx.clone());
-                app = app.with_control(rx);
+                match share_with_claude(port, cc.egui_ctx.clone()) {
+                    Ok(link) => app.set_claude(link),
+                    Err(e) => eprintln!("cadcraft: control server: {e}"),
+                }
             }
             if sample {
                 let _ = app.run("ui.sample", serde_json::json!({}));
