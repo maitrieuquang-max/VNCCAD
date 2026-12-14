@@ -1432,3 +1432,50 @@ fn active_vport_view_is_read() {
     let p = d.header.point("VNC_ACTIVEVIEW").unwrap();
     assert!((p.x - 535112.0).abs() < 1e-6 && (p.y - 1777960.5).abs() < 1e-6 && (p.z - 1197.0).abs() < 1e-6);
 }
+
+/// VNCCad: an attribute centred in its title-block cell keeps its vertical alignment through
+/// DWG (its code 73 is the field length, not the alignment as on TEXT).
+#[test]
+fn attribute_alignment_survives_dwg() {
+    let mut d = Drawing::new_metric();
+    let mid = |v: &str| Text {
+        insert: Vec3::new(50.0, 20.0, 0.0),
+        align_pt: Some(Vec3::new(50.0, 20.0, 0.0)),
+        height: 2.5,
+        value: v.into(),
+        rotation: 0.0,
+        width_factor: 1.0,
+        oblique: 0.0,
+        style: "Standard".into(),
+        halign: HAlign::Center,
+        valign: VAlign::Middle,
+    };
+    let mut b = Block::new("TB");
+    let h = d.new_handle();
+    b.entities.push(Entity::new(
+        h,
+        EntityKind::AttDef(Attrib { tag: "TEN".into(), text: mid("?"), invisible: false, constant: false, prompt: "Tên".into() }),
+    ));
+    d.blocks.insert("TB".into(), std::sync::Arc::new(b));
+    let ins = Insert {
+        block: "TB".into(),
+        insert: Vec3::ZERO,
+        scale: Vec3::new(1.0, 1.0, 1.0),
+        rotation: 0.0,
+        attribs: vec![Attrib { tag: "TEN".into(), text: mid("Bố trí chung"), invisible: false, constant: false, prompt: String::new() }],
+        cols: 1,
+        rows: 1,
+        col_spacing: 0.0,
+        row_spacing: 0.0,
+        clip: None,
+    };
+    d.add(&Space::Model, Common::default(), EntityKind::Insert(ins)).unwrap();
+    for name in ["x.dwg", "x.dxf"] {
+        let back = read(&write(&d, name).unwrap(), name).unwrap();
+        let a = first(&back, |k| if let EntityKind::Insert(i) = k { i.attribs.first().cloned() } else { None });
+        assert_eq!((a.text.halign, a.text.valign), (HAlign::Center, VAlign::Middle), "{name}");
+        let def =
+            back.block("TB").and_then(|b| b.entities.iter().find_map(|e| if let EntityKind::AttDef(x) = &e.kind { Some(x.clone()) } else { None }));
+        assert_eq!(def.map(|x| x.text.valign), Some(VAlign::Middle), "{name}");
+    }
+}

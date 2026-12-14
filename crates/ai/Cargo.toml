@@ -1,0 +1,12 @@
+[package]
+name = "cadcraft-ai"
+description = "VNCCad AI chat: provider-neutral conversation, Claude and OpenAI-compatible wire formats, the drawing tools an AI may call. Pure: no network, no UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }

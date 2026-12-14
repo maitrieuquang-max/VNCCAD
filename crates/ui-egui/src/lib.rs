@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod aichat;
 pub mod autosave;
 pub mod canvas;
 pub mod chrome;
@@ -38,6 +39,7 @@ use cadcraft_engine::Session;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use cadcraft_ai as ai;
 pub use control::{ControlRequest, ControlResponse};
 
 /// Persisted UI state (serde, so automation can read and set it).
@@ -131,6 +133,16 @@ pub struct Services {
     pub enable_claude: Option<Box<dyn Fn() -> Result<ClaudeLink, String>>>,
     /// VNCCad (desktop): add VNCCad to the Claude Desktop app; returns a message for the user.
     pub install_claude: Option<Box<dyn Fn() -> Result<String, String>>>,
+    /// VNCCad (desktop): send one request to an AI service. The host does the network work off
+    /// the UI thread and calls `done` with (HTTP status, body), or an error when nothing came back.
+    #[allow(clippy::type_complexity)]
+    pub ai_http: Option<Box<dyn Fn(ai::HttpRequest, Box<dyn FnOnce(Result<(u16, String), String>) + Send>)>>,
+    /// VNCCad: the saved API key for an AI service (by service id), kept by the host outside the
+    /// program folder and the drawings.
+    pub ai_key_get: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    /// VNCCad: save the key for a service (an empty key forgets it); returns where it was kept.
+    #[allow(clippy::type_complexity)]
+    pub ai_key_set: Option<Box<dyn Fn(&str, &str) -> Result<String, String>>>,
 }
 
 /// VNCCad: an open control port that Claude (through `vnccad-cli mcp --auto`) can drive.
@@ -171,6 +183,8 @@ pub struct CadApp {
     pub vd: vdlg::VState,
     /// VNCCad: a text being edited in place on the drawing.
     pub inplace: Option<inplace::InPlace>,
+    /// VNCCad: the AI chat panel.
+    pub aichat: aichat::AiChat,
 }
 
 impl CadApp {
@@ -199,6 +213,7 @@ impl CadApp {
             new_tool: (String::new(), String::new()),
             vd: vdlg::VState::default(),
             inplace: None,
+            aichat: aichat::AiChat::default(),
         }
     }
 
@@ -371,6 +386,7 @@ impl CadApp {
             self.styled = true;
         }
         self.drain_control(ctx);
+        aichat::poll(self, ctx);
         // VNCCad: while a command runs (or a command name is being typed), Space and Enter belong
         // to the command line. A button left with keyboard focus (Tab) would otherwise be
         // "clicked" again by Space/Enter, restarting the tool and throwing away the work in hand.
@@ -463,6 +479,7 @@ impl CadApp {
         if has_doc && self.ui.show_palettes {
             palettes::right_palettes(self, ui);
         }
+        aichat::panel(self, ui);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             if has_doc {
                 canvas::show(self, ui);
@@ -552,7 +569,7 @@ impl CadApp {
 /// VNCCad: state of the road / bridge tools dialog.
 #[derive(Clone, Debug)]
 pub struct RoadDialog {
-    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers.
+    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers, 4 sheet frame and styles.
     pub tab: usize,
     pub profile: String,
     pub sections: String,
@@ -562,6 +579,12 @@ pub struct RoadDialog {
     pub xscale: f64,
     pub columns: u32,
     pub with_table: bool,
+    /// VNCCad: sheet frame (KHUNGTEN): size index (A0..A4), portrait, scale, unit index, fields.
+    pub sheet: usize,
+    pub portrait: bool,
+    pub sheet_scale: f64,
+    pub unit: usize,
+    pub fields: [String; 6],
 }
 
 impl Default for RoadDialog {
@@ -578,6 +601,11 @@ impl Default for RoadDialog {
             xscale: 200.0,
             columns: 3,
             with_table: true,
+            sheet: 3,
+            portrait: false,
+            sheet_scale: 100.0,
+            unit: 0,
+            fields: Default::default(),
         }
     }
 }
@@ -592,7 +620,7 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
         .default_width(560.0)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN"].iter().enumerate() {
+                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN", "Khung tên"].iter().enumerate() {
                     if ui.selectable_label(st.tab == i, *t).clicked() {
                         st.tab = i;
                     }
@@ -639,6 +667,58 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
                         run = Some(("bangkl", json!({ "data": st.quantities })));
                     }
                 }
+                4 => {
+                    const SIZES: [&str; 5] = ["A0", "A1", "A2", "A3", "A4"];
+                    const UNITS: [&str; 3] = ["mm", "cm", "m"];
+                    ui.label("Khung bản vẽ theo TCVN 7285:2003 (lề trái 20 mm, các lề khác 10 mm) với khung tên 180 mm có thuộc tính để Bộ bản vẽ điền số tờ, tên bản vẽ.");
+                    ui.horizontal(|ui| {
+                        for (i, n) in SIZES.iter().enumerate() {
+                            if ui.selectable_label(st.sheet == i, *n).clicked() {
+                                st.sheet = i;
+                            }
+                        }
+                        ui.checkbox(&mut st.portrait, "Khổ đứng");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Tỷ lệ 1/");
+                        ui.add(egui::DragValue::new(&mut st.sheet_scale).range(1.0..=100_000.0));
+                        ui.label("Đơn vị bản vẽ");
+                        for (i, n) in UNITS.iter().enumerate() {
+                            if ui.selectable_label(st.unit == i, *n).clicked() {
+                                st.unit = i;
+                            }
+                        }
+                    });
+                    egui::Grid::new("vn_khung_fields").num_columns(2).show(ui, |ui| {
+                        for (i, label) in ["Dự án", "Hạng mục", "Tên bản vẽ", "Số tờ", "Đơn vị thiết kế", "Thiết kế"].iter().enumerate() {
+                            ui.label(*label);
+                            if let Some(f) = st.fields.get_mut(i) {
+                                ui.add(egui::TextEdit::singleline(f).desired_width(320.0));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    let unit = UNITS.get(st.unit).copied().unwrap_or("mm");
+                    ui.horizontal(|ui| {
+                        if ui.button("Chèn khung tên").clicked() {
+                            let tags = ["DU_AN", "HANG_MUC", "TEN_BAN_VE", "SO_TO", "DON_VI", "THIET_KE"];
+                            let fields: serde_json::Map<String, serde_json::Value> = tags
+                                .iter()
+                                .zip(st.fields.iter())
+                                .filter(|(_, v)| !v.trim().is_empty())
+                                .map(|(t, v)| ((*t).to_string(), json!(v.trim())))
+                                .collect();
+                            run = Some((
+                                "khungten",
+                                json!({ "size": SIZES.get(st.sheet).copied().unwrap_or("A3"), "orientation": if st.portrait { "dung" } else { "ngang" },
+                                        "scale": st.sheet_scale, "unit": unit, "fields": fields }),
+                            ));
+                        }
+                        if ui.button("Kiểu chữ và kích thước").clicked() {
+                            run = Some(("vnstyles", json!({ "scales": [st.sheet_scale], "unit": unit })));
+                        }
+                    });
+                }
                 _ => {
                     ui.label("Tạo bộ layer đường và cầu với kiểu nét, độ dày nét theo TCVN 8-20:2002 (nét đậm 0,5 mm; nét mảnh 0,25/0,18 mm; tim/trục chấm gạch; cạnh khuất nét đứt).");
                     ui.horizontal(|ui| {
@@ -662,7 +742,7 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
             let _ = app.run("new", json!({ "metric": true }));
             app.ui.start_tab = false;
         }
-        if app.run(cmd, params).is_ok() && cmd != "vnlayers" {
+        if app.run(cmd, params).is_ok() && cmd != "vnlayers" && cmd != "vnstyles" {
             app.canvas.zoom_pending = true;
         }
     }

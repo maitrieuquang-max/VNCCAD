@@ -11,6 +11,7 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod ai_host;
 mod autosave_store;
 mod control_server;
 #[cfg(target_os = "macos")]
@@ -149,6 +150,9 @@ fn services(ctx: egui::Context) -> Services {
         })),
         enable_claude: Some(Box::new(move || share_with_claude(0, ctx.clone()))),
         install_claude: Some(Box::new(install_claude_desktop)),
+        ai_http: Some(Box::new(ai_host::send)),
+        ai_key_get: Some(Box::new(ai_host::key_get)),
+        ai_key_set: Some(Box::new(ai_host::key_set)),
     }
 }
 
