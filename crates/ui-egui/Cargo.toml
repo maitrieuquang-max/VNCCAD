@@ -17,6 +17,8 @@ cadcraft-fonts = { workspace = true }
 cadcraft-engine = { workspace = true }
 # VNCCad: decoded raster images for IMAGE entities.
 cadcraft-io = { workspace = true }
+# VNCCad: the AI chat panel's conversation logic (pure; the app supplies the network).
+cadcraft-ai = { workspace = true }
 egui = { workspace = true }
 # GPU canvas paint callback (same egui-wgpu/wgpu eframe uses with its "wgpu" feature).
 egui-wgpu = { workspace = true }
