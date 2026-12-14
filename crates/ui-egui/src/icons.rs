@@ -141,6 +141,8 @@ pub enum Icon {
     List,
     /// VNCCad: "Kết nối Claude" (a speech bubble with a four-point spark).
     Ai,
+    /// VNCCad: "Trợ lý AI" chat panel (two speech bubbles, the front one with text lines).
+    AiChat,
 }
 
 struct Pen<'a> {
@@ -888,6 +890,12 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, dim: bool) {
         Ai => {
             pen.poly(&[(3.0, 4.0), (21.0, 4.0), (21.0, 16.0), (11.0, 16.0), (6.0, 20.5), (7.0, 16.0), (3.0, 16.0)], true, b);
             pen.poly(&[(12.0, 5.5), (13.3, 8.7), (16.5, 10.0), (13.3, 11.3), (12.0, 14.5), (10.7, 11.3), (7.5, 10.0), (10.7, 8.7)], true, a);
+        }
+        AiChat => {
+            pen.poly(&[(9.0, 3.0), (21.0, 3.0), (21.0, 11.0), (19.0, 11.0), (19.0, 13.5), (16.5, 11.0), (14.0, 11.0)], false, a);
+            pen.poly(&[(3.0, 8.0), (16.0, 8.0), (16.0, 17.0), (9.0, 17.0), (5.0, 21.0), (5.5, 17.0), (3.0, 17.0)], true, b);
+            pen.l(6.0, 11.5, 13.0, 11.5);
+            pen.l(6.0, 14.0, 11.0, 14.0);
         }
     }
 }
