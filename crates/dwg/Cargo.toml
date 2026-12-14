@@ -10,5 +10,6 @@ workspace = true
 
 [dependencies]
 # MPL-2.0: used as an unmodified dependency only (see plan/adr/0001 and NOTICE). VNCCad: also on
-# the web build (the crate supports wasm32).
-acadrust = "0.6.1"
+# the web build (the crate supports wasm32). 0.6.9 or later: earlier versions panic or abort the
+# process on damaged DWG files.
+acadrust = "0.6.9"

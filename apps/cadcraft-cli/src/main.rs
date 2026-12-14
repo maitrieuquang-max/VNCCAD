@@ -5,7 +5,8 @@
 //! cadcraft-cli convert IN.dxf OUT.(dxf|svg|png)    convert / export
 //! cadcraft-cli run [FILE|--sample|--metric] [--script TEXT|--script-file F.scr] [--cmd 'id {json}']... [--save OUT] [--export OUT.png]
 //! cadcraft-cli commands [FILTER]                   command catalog (JSON)
-//! cadcraft-cli mcp [--connect HOST:PORT]           MCP server on stdio (headless or bridged to the app)
+//! cadcraft-cli mcp [--auto | --connect HOST:PORT]  MCP server on stdio (headless or bridged to the app)
+//! cadcraft-cli mcp install [--print]               add VNCCad to Claude Desktop (or print the entry)
 //! cadcraft-cli perf [N | FILE.dwg|dxf]                            timing table on a synthetic N-entity drawing
 //! cadcraft-cli sample (bracket|floorplan) OUT       write a built-in sample drawing
 //! ```
@@ -21,7 +22,8 @@ const USAGE: &str = "usage:
   cadcraft-cli convert IN.dxf OUT.(dxf|svg|png)
   cadcraft-cli run [FILE | --sample | --metric] [--script TEXT] [--script-file F.scr] [--cmd 'id {json}']... [--save OUT.dxf] [--export OUT.(png|svg)]
   cadcraft-cli commands [FILTER]
-  cadcraft-cli mcp [--connect HOST:PORT]
+  cadcraft-cli mcp [--auto | --connect HOST:PORT]
+  cadcraft-cli mcp install [--print]
   cadcraft-cli perf [N | FILE.dwg|dxf]
   cadcraft-cli sample (bracket|floorplan) OUT.(dxf|dwg|svg|png)
   cadcraft-cli --version";
@@ -32,6 +34,21 @@ fn install_io() {
         write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
         plot: Some(|d, space, opts| cadcraft_io::plot(d, space, opts).map_err(|e| e.to_string())),
     });
+}
+
+/// VNCCad: register this `vnccad-cli` with Claude Desktop (`--print`: only show the entry).
+fn mcp_install(print_only: bool) -> Result<(), String> {
+    let cli = std::env::current_exe().map_err(|e| e.to_string())?;
+    if print_only {
+        let entry = json!({"mcpServers": {cadcraft_mcp::install::SERVER_NAME: cadcraft_mcp::install::server_entry(&cli)}});
+        println!("{}", serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?);
+        println!("\nClaude Code: {}", cadcraft_mcp::install::claude_code_command(&cli));
+        return Ok(());
+    }
+    let files = cadcraft_mcp::install::install(&cli)?;
+    println!("{}", cadcraft_mcp::install::success_message(&files));
+    println!("Claude Code: {}", cadcraft_mcp::install::claude_code_command(&cli));
+    Ok(())
 }
 
 fn open(s: &mut Session, path: &str) -> Result<(), String> {
@@ -303,6 +320,7 @@ fn main() -> ExitCode {
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             Ok(())
         }
+        Some("mcp") if rest.first().map(String::as_str) == Some("install") => mcp_install(rest.iter().any(|a| a == "--print")),
         Some("mcp") => {
             let backend: Box<dyn cadcraft_mcp::Backend> = match rest.iter().position(|a| a == "--connect").and_then(|i| rest.get(i + 1)) {
                 Some(addr) => match cadcraft_mcp::Remote::connect(addr) {
@@ -312,6 +330,8 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 },
+                // VNCCad: the shared VNCCad window when there is one, else headless.
+                None if rest.iter().any(|a| a == "--auto") => Box::new(cadcraft_mcp::Auto::default()),
                 None => Box::new(cadcraft_mcp::Headless::default()),
             };
             let stdin = std::io::stdin();

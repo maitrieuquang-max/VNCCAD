@@ -73,7 +73,9 @@ fn ocs(c: &Common, p: Vec3) -> Vec3 {
     }
 }
 
-fn text_from(t: &T) -> Text {
+/// `attrib`: ATTRIB / ATTDEF, whose vertical alignment is code 74 (their code 73 is the field
+/// length, which AutoCAD and acadrust write as 0); TEXT keeps it in 73.
+fn text_from(t: &T, attrib: bool) -> Text {
     let h = match t.i(72).unwrap_or(0) {
         1 => HAlign::Center,
         2 => HAlign::Right,
@@ -82,7 +84,7 @@ fn text_from(t: &T) -> Text {
         5 => HAlign::Fit,
         _ => HAlign::Left,
     };
-    let v = match t.i(73).or_else(|| t.i(74)).unwrap_or(0) {
+    let v = match if attrib { t.i(74) } else { t.i(73).or_else(|| t.i(74)) }.unwrap_or(0) {
         1 => VAlign::Bottom,
         2 => VAlign::Middle,
         3 => VAlign::Top,
@@ -195,7 +197,7 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
         }
         "RAY" => EntityKind::Ray(RayLine { base: t.p(10), dir: t.p(11) }),
         "XLINE" => EntityKind::XLine(RayLine { base: t.p(10), dir: t.p(11) }),
-        "TEXT" => EntityKind::Text(text_from(&t)),
+        "TEXT" => EntityKind::Text(text_from(&t, false)),
         "MTEXT" => {
             // Contents: code 3 chunks followed by code 1.
             let mut contents = String::new();
@@ -237,7 +239,7 @@ fn entity(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKind)> {
         }
         "ATTDEF" => EntityKind::AttDef(Attrib {
             tag: t.s(2).unwrap_or_default(),
-            text: text_from(&t),
+            text: text_from(&t, true),
             invisible: t.i(70).unwrap_or(0) & 1 != 0,
             constant: t.i(70).unwrap_or(0) & 2 != 0,
             prompt: t.s(3).unwrap_or_default(),
@@ -487,8 +489,11 @@ fn acad_table(tags: &[Tag]) -> Table {
         let mut text: String = cell.iter().filter(|x| x.code == 2 || x.code == 3).map(Tag::str).collect();
         text.push_str(&c.s(1).unwrap_or_default());
         let span = |code: i32| c.i(code).and_then(|v| u32::try_from(v).ok());
-        let merged = match (c.i(173).unwrap_or(0) != 0, span(176), span(175)) {
-            (true, Some(rs), Some(cs)) if rs >= 1 && cs >= 1 && (rs, cs) != (1, 1) => Some((rs, cs)),
+        // The top-left cell of a merge carries the span (176 rows, 175 columns). Its merge flag
+        // (173) is 1 in CADCraft's files but 0 in others (acadrust 0.6.9 sets it only on the
+        // covered cells), so the span alone decides; covered cells have spans 0.
+        let merged = match (span(176), span(175)) {
+            (Some(rs), Some(cs)) if rs >= 1 && cs >= 1 && (rs, cs) != (1, 1) => Some((rs, cs)),
             _ => None,
         };
         flat.push(TableCell { text, merged });
@@ -842,7 +847,7 @@ fn parse_entities(recs: &[(String, Vec<Tag>)], d: &mut Drawing, rx: &mut Rx) -> 
                             let tt = T(t2);
                             attribs.push(Attrib {
                                 tag: tt.s(2).unwrap_or_default(),
-                                text: text_from(&tt),
+                                text: text_from(&tt, true),
                                 invisible: tt.i(70).unwrap_or(0) & 1 != 0,
                                 constant: false,
                                 prompt: String::new(),
