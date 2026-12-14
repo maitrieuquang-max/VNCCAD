@@ -163,6 +163,7 @@ impl Pen {
     /// A chain of horizontal dimensions through `xs` (zero-length pieces are skipped).
     pub fn dim_chain(&mut self, s: &mut Session, xs: &[f64], y_of: impl Fn(f64) -> f64, line_y: f64) -> Result<()> {
         let last = xs.len().saturating_sub(2);
+        let k = self.k;
         for (i, w) in xs.windows(2).enumerate() {
             if let [a, b] = w
                 && (b - a).abs() > 1e-9
@@ -173,7 +174,7 @@ impl Pen {
                 let x = if narrow && i == 0 {
                     Some(a.min(*b) - 4.5 * self.k)
                 } else if narrow && i == last {
-                    Some(a.max(*b) + 4.5 * self.k)
+                    Some(a.max(*b) + 13.0 * self.k) // clear of the neighbour's figure, which the renderer puts outside to the right
                 } else {
                     None
                 };
@@ -181,7 +182,9 @@ impl Pen {
                     let d = s.doc_mut()?;
                     d.modify_entity(h, |e| {
                         if let EntityKind::Dimension(dm) = &mut e.kind {
+                            // Text above the dimension line (DIMTAD 1, DIMGAP 1, 2.5 mm text).
                             dm.text_mid.x = x;
+                            dm.text_mid.y = line_y + 2.25 * k;
                             dm.user_text_pos = true;
                         }
                     })
