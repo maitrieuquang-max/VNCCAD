@@ -219,4 +219,6 @@ jobs:
           - **Web cho máy chủ nội bộ:** VNCCad-$V-web.zip
           - **Bộ test:** HUONG_DAN_TEST.html, PHIEU_TEST.xlsx, thư mục mau/ (bản vẽ, lisp, CSV mẫu) — đã có sẵn trong gói Windows/Linux
           EOF
+          # VNCCad: this release's own notes (what it holds, what was not checked), when present.
+          if [ -f packaging/GHI_CHU_PHAT_HANH.md ]; then cat packaging/GHI_CHU_PHAT_HANH.md >> notes.md; fi
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "VNCCad $V (bản test)" --notes-file notes.md --prerelease
