@@ -47,3 +47,19 @@ Khi chưa bật, Claude vẫn vẽ được nhưng trên một bản vẽ ẩn, 
 - `VNSTYLES`: kiểu chữ `VN` (Arial) và kiểu kích thước `VN_1-100`, `VN_1-200`… cho từng tỷ lệ,
   chữ và mũi tên cao 2,5 mm trên giấy, dấu thập phân là dấu phẩy.
 - Cả hai có ở thẻ "Khung tên" trong Tools > Road & Bridge Tools…
+
+## Sinh bản vẽ theo tham số (đợt 4)
+
+Mỗi lệnh dưới đây vẽ xong trong một bước hoàn tác (Ctrl+Z một lần là bỏ hết). Nếu tham số sai, lệnh báo lỗi và bản vẽ giữ nguyên. Claude gọi được tất cả qua MCP; trong máy chủ MCP có sẵn các mẫu lệnh `mat_cat_dien_hinh`, `bo_tri_chung_cau`, `cot_thep`.
+
+| Lệnh | Bản vẽ | Đơn vị | Tham số chính |
+|---|---|---|---|
+| `MCNDH` | Mặt cắt ngang điển hình đường | m | carriageway, shoulder, verge, crossfall, height (âm là nền đào), fillSlope, cutSlope, ditch, layers, scale |
+| `VNCAU` | Bố trí chung cầu, mặt chính | m | spans, deckLevel, depth, ground, water, pier, abutment, piles, startChainage, scale |
+| `THEPDAM` | Cốt thép dầm chữ nhật và mặt cắt 1-1 | mm | b, h, length, cover, bottom, top, stirrup, scale |
+| `THEPBE` | Cốt thép bệ cọc, móng: mặt bằng và mặt cắt | mm | a, b, h, cover, bottom, top, piles, scale |
+| `BANGTHEP` | Bảng thống kê cốt thép | mm | bars hoặc data (Số hiệu; Ø; Chiều dài; Số thanh; Hình dạng) |
+
+`TRACDOC` có thêm hàng "Độ dốc dọc (%) / Chiều dài (m)" tính từ cao độ thiết kế (tắt bằng `slopeBand: false`).
+
+Khối lượng thép lấy 7850 kg/m³ × πd²/4 (Ø20 ≈ 2,466 kg/m). Chiều dài thanh là chiều dài theo tim thanh kể cả móc (10d, tối thiểu 100 mm), chưa trừ độ dãn khi uốn. Bản vẽ bố trí chung cầu là sơ đồ để bắt đầu; kích thước kết cấu lấy theo tính toán thiết kế.

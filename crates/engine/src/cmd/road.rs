@@ -45,9 +45,9 @@ pub fn specs() -> Vec<CommandSpec> {
 // --- layers ------------------------------------------------------------------------------------
 
 /// (name, colour index, linetype, lineweight in 1/100 mm, description).
-type LayerDef = (&'static str, u8, &'static str, u16, &'static str);
+pub(crate) type LayerDef = (&'static str, u8, &'static str, u16, &'static str);
 
-const ROAD_LAYERS: [LayerDef; 15] = [
+pub(crate) const ROAD_LAYERS: [LayerDef; 15] = [
     ("TIM_TUYEN", 1, "CENTER", 25, "Tim tuyến – nét chấm gạch mảnh"),
     ("MEP_DUONG", 7, "Continuous", 50, "Mép mặt đường – nét liền đậm"),
     ("LE_DUONG", 8, "Continuous", 25, "Mép lề đường"),
@@ -65,7 +65,7 @@ const ROAD_LAYERS: [LayerDef; 15] = [
     ("KHUNG_TEN", 7, "Continuous", 50, "Khung tên"),
 ];
 
-const BRIDGE_LAYERS: [LayerDef; 7] = [
+pub(crate) const BRIDGE_LAYERS: [LayerDef; 7] = [
     ("TRUC", 1, "CENTER", 18, "Trục, tim kết cấu – nét chấm gạch mảnh"),
     ("KC_BETONG", 7, "Continuous", 50, "Đường bao kết cấu – nét liền đậm"),
     ("KC_COT_THEP", 1, "Continuous", 35, "Cốt thép"),
@@ -85,7 +85,7 @@ fn ensure_linetype(d: &mut Drawing, name: &str) {
 }
 
 /// Create (or update) the layers of a set. Returns how many were added.
-fn add_layers(d: &mut Drawing, defs: &[LayerDef]) -> usize {
+pub(crate) fn add_layers(d: &mut Drawing, defs: &[LayerDef]) -> usize {
     let mut added = 0;
     for (name, color, lt, lw, desc) in defs {
         ensure_linetype(d, lt);
@@ -243,11 +243,11 @@ impl Gen {
     }
 }
 
-fn fmt2(x: f64) -> String {
+pub(crate) fn fmt2(x: f64) -> String {
     format!("{x:.2}")
 }
 
-fn origin(p: &Value, s: &Session) -> Vec2 {
+pub(crate) fn origin(p: &Value, s: &Session) -> Vec2 {
     match p.get("origin").or_else(|| p.get("insert")).and_then(Value::as_array) {
         Some(a) => Vec2::new(a.first().and_then(Value::as_f64).unwrap_or(0.0), a.get(1).and_then(Value::as_f64).unwrap_or(0.0)),
         None => s.state().map(|st| st.view().center).unwrap_or(Vec2::ZERO),
@@ -296,7 +296,11 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     let (th, lh) = (2.5 * k, 3.0 * k);
     let label_w = 62.0 * k;
     // Data band rows (label, height in paper mm); values are written up along each stake line.
-    let rows: [(&str, f64); 6] = [
+    // Grades of the design line: runs of equal slope between grade breaks (chainage, chainage, %).
+    let design_pts: Vec<(f64, f64)> = st.iter().filter_map(|sk| sk.design.map(|z| (sk.ch, z))).collect();
+    let grades = grade_runs(&design_pts);
+    let slope_band = p.get("slopeBand").and_then(Value::as_bool).unwrap_or(true) && !grades.is_empty();
+    let mut rows: Vec<(&str, f64)> = vec![
         ("Tên cọc", 14.0),
         ("Cao độ thiết kế (m)", 18.0),
         ("Cao độ tự nhiên (m)", 18.0),
@@ -304,6 +308,9 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
         ("Khoảng cách lẻ (m)", 10.0),
         ("Lý trình", 26.0),
     ];
+    if slope_band {
+        rows.push(("Độ dốc dọc (%) / Chiều dài (m)", 14.0));
+    }
     let mut tops = Vec::with_capacity(rows.len() + 1);
     let mut yy = o.y;
     for (_, h) in &rows {
@@ -345,6 +352,31 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
         }
         prev = Some(sk.ch);
     }
+    // Grade band: a sloping line per run (up, down or level) with its grade and length.
+    if slope_band {
+        let r = rows.len() - 1;
+        let (t, b) = (tops.get(r).copied().unwrap_or(o.y), tops.get(r + 1).copied().unwrap_or(o.y));
+        for (a, z, gr) in &grades {
+            let (xa, xb) = (x(*a), x(*z));
+            g.line("BANG_SO_LIEU", Vec2::new(xb, t), Vec2::new(xb, b));
+            let (ya, yb) = if gr.abs() < 1e-9 {
+                ((t + b) / 2.0, (t + b) / 2.0)
+            } else if *gr > 0.0 {
+                (b, t)
+            } else {
+                (t, b)
+            };
+            g.line("TRAC_DOC_TK", Vec2::new(xa, ya), Vec2::new(xb, yb));
+            let m = (xa + xb) / 2.0;
+            let pc = format!("{:.2}", gr.abs()).replace('.', ",");
+            let len = fmt2(z - a).replace('.', ",");
+            let up_left = *gr > 0.0;
+            // Grade above the line's middle on the open side, length on the other.
+            let (h1, h2) = if up_left { (HAlign::Right, HAlign::Left) } else { (HAlign::Left, HAlign::Right) };
+            g.text("CHU", Vec2::new(m - 1.0 * k, t - 2.0 * k), th, &pc, 0.0, h1, VAlign::Top);
+            g.text("CHU", Vec2::new(m + 1.0 * k, b + 2.0 * k), th, &len, 0.0, h2, VAlign::Bottom);
+        }
+    }
     // Ground and design lines.
     let ground: Vec<Vec2> = st.iter().map(|sk| Vec2::new(x(sk.ch), y(sk.ground))).collect();
     g.pline("TRAC_DOC_TN", &ground, false);
@@ -366,7 +398,25 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     let n = g.commit(s)?;
     let length = st.last().map_or(0.0, |l| l.ch) - ch0;
     let msg = format!("Đã vẽ trắc dọc {} cọc, dài {:.2} m (MSS {datum:.2}).", st.len(), length);
-    Ok(json!({ "entities": n, "stakes": st.len(), "length": length, "datum": datum, "message": msg }))
+    let grades: Vec<Value> = grades.iter().map(|(a, z, g)| json!({ "from": a, "to": z, "grade": g, "length": z - a })).collect();
+    Ok(json!({ "entities": n, "stakes": st.len(), "length": length, "datum": datum, "grades": grades, "message": msg }))
+}
+
+/// Runs of equal grade (%) along the design line: (from chainage, to chainage, grade %).
+pub fn grade_runs(pts: &[(f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let mut out: Vec<(f64, f64, f64)> = Vec::new();
+    for w in pts.windows(2) {
+        let ((a, za), (b, zb)) = (w[0], w[1]);
+        if b - a <= 1e-9 {
+            continue;
+        }
+        let g = (zb - za) / (b - a) * 100.0;
+        match out.last_mut() {
+            Some(last) if (last.2 - g).abs() < 0.005 => last.1 = b,
+            _ => out.push((a, b, g)),
+        }
+    }
+    out
 }
 
 // --- cross sections ----------------------------------------------------------------------------
@@ -731,6 +781,11 @@ mod tests {
         assert_eq!(r["stakes"], 4);
         assert_eq!(r["length"], 120.0);
         assert_eq!(r["datum"], 7.0);
+        // Design 11.0 → 11.5 over 50 m (+1 %), then 11.5 → 12.0 over 50 m (+1 %), then +2 % over 20 m: two runs.
+        let g = r["grades"].as_array().unwrap();
+        assert_eq!(g.len(), 2, "{g:?}");
+        assert!((g[0]["grade"].as_f64().unwrap() - 1.0).abs() < 1e-9 && g[0]["length"] == 100.0);
+        assert!((g[1]["grade"].as_f64().unwrap() - 2.0).abs() < 1e-9);
         let data = "C0,0,TN,-10,10,0,10,10,10\nC0,0,TK,-6,11,0,11,6,11\nC1,20,TN,-10,12,10,12\nC1,20,TK,-6,11,6,11";
         let r = s.execute("tracngang", &json!({"data": data, "origin": [0, -200], "table": true})).unwrap();
         let secs = r["sections"].as_array().unwrap();
