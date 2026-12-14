@@ -23,6 +23,7 @@ Code: `claude mcp add vnccad -- "C:\VNCCad\vnccad-cli.exe" mcp --auto`.
    - "Vẽ trắc ngang các cọc sau kèm bảng khối lượng đào đắp: …"
    - "Vẽ mặt bằng bố trí chung cầu 3 nhịp 33 m, mố chữ U, trụ thân hẹp, khổ A3 tỷ lệ 1/500"
    - "Kiểm tra bản vẽ đang mở: layer nào sai quy định TCVN, chữ nào thiếu dấu"
+   - "Tạo khung tên A1 tỷ lệ 1/50, dự án Cầu Ngã Ba, tờ KC-01 trên 25"
 3. Claude vẽ thẳng vào bản vẽ đang mở. Mọi thay đổi hoàn tác được bằng Undo.
 4. Xong việc bấm **Ngừng cho Claude điều khiển** (đóng VNCCad cũng tự ngừng).
 
@@ -35,3 +36,14 @@ Khi chưa bật, Claude vẫn vẽ được nhưng trên một bản vẽ ẩn, 
 - Mã phiên nằm trong tệp `claude-link.json` ở thư mục dữ liệu VNCCad của người dùng và bị xóa
   khi ngừng chia sẻ.
 - Bản web của VNCCad không mở cổng nào.
+
+## Mẫu bản vẽ có sẵn
+
+- `KHUNGTEN`: khung bản vẽ A0–A4 (ngang hoặc đứng) theo TCVN 7285:2003, lề trái 20 mm, các lề
+  khác 10 mm, kèm khung tên rộng 180 mm. Các ô khung tên là thuộc tính (DU_AN, HANG_MUC,
+  TEN_BAN_VE, SO_TO, TONG_SO_TO, TY_LE, NGAY, DON_VI, THIET_KE, KIEM_TRA, CHU_TRI, CHU_NHIEM,
+  MA_DU_AN), nên Bộ bản vẽ (SHEETSET) tự điền số tờ và tên bản vẽ. Công ty có mẫu khung tên
+  riêng thì định nghĩa lại block `VN_KHUNG_A3_NGANG`… và giữ nguyên tên thuộc tính.
+- `VNSTYLES`: kiểu chữ `VN` (Arial) và kiểu kích thước `VN_1-100`, `VN_1-200`… cho từng tỷ lệ,
+  chữ và mũi tên cao 2,5 mm trên giấy, dấu thập phân là dấu phẩy.
+- Cả hai có ở thẻ "Khung tên" trong Tools > Road & Bridge Tools…

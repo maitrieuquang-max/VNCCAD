@@ -23,7 +23,10 @@ session. Fastest path: command_line with AutoCAD syntax, e.g. `line 0,0 10,0 10,
 too: command_line `(command \"line\" \"0,0\" \"100,0\" \"\")` or a whole `(defun ...)` program through script. \
 Engineering tools: `vnlayers` makes the TCVN 8-20:2002 road/bridge layer set; `tracdoc` draws a longitudinal \
 profile and `tracngang` cross sections from stake tables pasted as text; `bangkl` makes the cut/fill quantity \
-table. Put each kind of line on its layer, keep text and dimensions on their own layers, and write labels in \
+table; `vnstyles` makes the `VN` text style and `VN_1-<scale>` dimension styles (2.5 mm text and arrows on paper); \
+`khungten` inserts an A0–A4 sheet frame with a title block (attributes DU_AN, HANG_MUC, TEN_BAN_VE, SO_TO, \
+TONG_SO_TO, TY_LE, NGAY, DON_VI, THIET_KE, KIEM_TRA, CHU_TRI, CHU_NHIEM) scaled for the drawing and returns the \
+free drawing `area` inside it. Put each kind of line on its layer, keep text and dimensions on their own layers, and write labels in \
 Vietnamese with full diacritics. Verify with inspect_drawing / query_entities and look with render before \
 reporting; save with the extension the user wants (.dwg for AutoCAD users). The prompts list has step-by-step \
 recipes for common drawings.";
@@ -54,7 +57,8 @@ ground (TN) and a design (TK) line and sensible cut/fill areas; report the total
         "Make a professional engineering drawing in VNCCad from the description below. Plan first: list the views, scale and sheet \
 size. Then: connection; new_drawing {metric:true}; vnlayers {set:\"all\"}; draw outlines on the thick layers, axes on the centre-line \
 layer, hidden edges on the dashed layer; add dimensions and Vietnamese labels (text height 2.5 mm × scale for notes, 3.5–5 mm × scale \
-for titles); add a frame and title block; zoom e; render and check every dimension against the description; then ask where to save.\n\nMô tả:\n{mo_ta}",
+for titles); vnstyles for the chosen scale and khungten (size, scale, unit, fields) for the frame and title block, keeping \
+the drawing inside the returned area; zoom e; render and check every dimension against the description; then ask where to save.\n\nMô tả:\n{mo_ta}",
     ),
 ];
 

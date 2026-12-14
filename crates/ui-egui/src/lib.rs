@@ -552,7 +552,7 @@ impl CadApp {
 /// VNCCad: state of the road / bridge tools dialog.
 #[derive(Clone, Debug)]
 pub struct RoadDialog {
-    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers.
+    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers, 4 sheet frame and styles.
     pub tab: usize,
     pub profile: String,
     pub sections: String,
@@ -562,6 +562,12 @@ pub struct RoadDialog {
     pub xscale: f64,
     pub columns: u32,
     pub with_table: bool,
+    /// VNCCad: sheet frame (KHUNGTEN): size index (A0..A4), portrait, scale, unit index, fields.
+    pub sheet: usize,
+    pub portrait: bool,
+    pub sheet_scale: f64,
+    pub unit: usize,
+    pub fields: [String; 6],
 }
 
 impl Default for RoadDialog {
@@ -578,6 +584,11 @@ impl Default for RoadDialog {
             xscale: 200.0,
             columns: 3,
             with_table: true,
+            sheet: 3,
+            portrait: false,
+            sheet_scale: 100.0,
+            unit: 0,
+            fields: Default::default(),
         }
     }
 }
@@ -592,7 +603,7 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
         .default_width(560.0)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN"].iter().enumerate() {
+                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN", "Khung tên"].iter().enumerate() {
                     if ui.selectable_label(st.tab == i, *t).clicked() {
                         st.tab = i;
                     }
@@ -639,6 +650,58 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
                         run = Some(("bangkl", json!({ "data": st.quantities })));
                     }
                 }
+                4 => {
+                    const SIZES: [&str; 5] = ["A0", "A1", "A2", "A3", "A4"];
+                    const UNITS: [&str; 3] = ["mm", "cm", "m"];
+                    ui.label("Khung bản vẽ theo TCVN 7285:2003 (lề trái 20 mm, các lề khác 10 mm) với khung tên 180 mm có thuộc tính để Bộ bản vẽ điền số tờ, tên bản vẽ.");
+                    ui.horizontal(|ui| {
+                        for (i, n) in SIZES.iter().enumerate() {
+                            if ui.selectable_label(st.sheet == i, *n).clicked() {
+                                st.sheet = i;
+                            }
+                        }
+                        ui.checkbox(&mut st.portrait, "Khổ đứng");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Tỷ lệ 1/");
+                        ui.add(egui::DragValue::new(&mut st.sheet_scale).range(1.0..=100_000.0));
+                        ui.label("Đơn vị bản vẽ");
+                        for (i, n) in UNITS.iter().enumerate() {
+                            if ui.selectable_label(st.unit == i, *n).clicked() {
+                                st.unit = i;
+                            }
+                        }
+                    });
+                    egui::Grid::new("vn_khung_fields").num_columns(2).show(ui, |ui| {
+                        for (i, label) in ["Dự án", "Hạng mục", "Tên bản vẽ", "Số tờ", "Đơn vị thiết kế", "Thiết kế"].iter().enumerate() {
+                            ui.label(*label);
+                            if let Some(f) = st.fields.get_mut(i) {
+                                ui.add(egui::TextEdit::singleline(f).desired_width(320.0));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    let unit = UNITS.get(st.unit).copied().unwrap_or("mm");
+                    ui.horizontal(|ui| {
+                        if ui.button("Chèn khung tên").clicked() {
+                            let tags = ["DU_AN", "HANG_MUC", "TEN_BAN_VE", "SO_TO", "DON_VI", "THIET_KE"];
+                            let fields: serde_json::Map<String, serde_json::Value> = tags
+                                .iter()
+                                .zip(st.fields.iter())
+                                .filter(|(_, v)| !v.trim().is_empty())
+                                .map(|(t, v)| ((*t).to_string(), json!(v.trim())))
+                                .collect();
+                            run = Some((
+                                "khungten",
+                                json!({ "size": SIZES.get(st.sheet).copied().unwrap_or("A3"), "orientation": if st.portrait { "dung" } else { "ngang" },
+                                        "scale": st.sheet_scale, "unit": unit, "fields": fields }),
+                            ));
+                        }
+                        if ui.button("Kiểu chữ và kích thước").clicked() {
+                            run = Some(("vnstyles", json!({ "scales": [st.sheet_scale], "unit": unit })));
+                        }
+                    });
+                }
                 _ => {
                     ui.label("Tạo bộ layer đường và cầu với kiểu nét, độ dày nét theo TCVN 8-20:2002 (nét đậm 0,5 mm; nét mảnh 0,25/0,18 mm; tim/trục chấm gạch; cạnh khuất nét đứt).");
                     ui.horizontal(|ui| {
@@ -662,7 +725,7 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
             let _ = app.run("new", json!({ "metric": true }));
             app.ui.start_tab = false;
         }
-        if app.run(cmd, params).is_ok() && cmd != "vnlayers" {
+        if app.run(cmd, params).is_ok() && cmd != "vnlayers" && cmd != "vnstyles" {
             app.canvas.zoom_pending = true;
         }
     }

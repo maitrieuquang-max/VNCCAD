@@ -43,6 +43,7 @@ pub mod ucs;
 mod utility;
 mod view;
 pub mod vn;
+pub mod vnmau;
 pub mod xref;
 
 pub mod curves;
@@ -197,6 +198,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(raster::specs());
         v.extend(xref::specs());
         v.extend(road::specs());
+        v.extend(vnmau::specs());
         v.extend(table::specs());
         v.extend(dynblock::specs());
         v.extend(more::specs());
