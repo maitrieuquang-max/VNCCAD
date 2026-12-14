@@ -402,7 +402,55 @@ mod web {
         web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
     }
 
+    /// VNCCad: escape text for `inner_html`.
+    fn html_escape(s: &str) -> String {
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    }
+
+    /// VNCCad: a panic can't be caught on the web (WebAssembly aborts), so the page would just stop
+    /// responding with no word to the user. Show what happened and how to get the drawing back
+    /// (the autosave, at most a minute old, is offered again after a reload). Installed before
+    /// eframe's own handler, which chains to it.
+    fn install_crash_notice() {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            show_crash_notice(&info.to_string());
+            previous(info);
+        }));
+    }
+
+    fn show_crash_notice(detail: &str) {
+        const ID: &str = "vnccad-crash";
+        let Some(window) = web_sys::window() else { return };
+        let Some(document) = window.document() else { return };
+        if document.get_element_by_id(ID).is_some() {
+            return;
+        }
+        let (Ok(el), Some(body)) = (document.create_element("div"), document.body()) else { return };
+        el.set_id(ID);
+        let _ = el.set_attribute(
+            "style",
+            "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;\
+             background:rgba(20,22,26,0.88);color:#f2f2f2;font:15px/1.5 system-ui,sans-serif",
+        );
+        let href = html_escape(&window.location().href().unwrap_or_default());
+        let detail: String = detail.chars().take(600).collect();
+        el.set_inner_html(&format!(
+            "<div style=\"max-width:560px;padding:24px 28px;background:#2a2d33;border-radius:8px\">\
+             <h2 style=\"margin:0 0 8px\">VNCCad gặp lỗi và đã dừng</h2>\
+             <p>Bản vẽ có thay đổi được tự lưu mỗi phút. Tải lại trang, rồi chọn <b>Khôi phục</b> \
+             trong hộp thoại Khôi phục bản vẽ để lấy lại.</p>\
+             <p><a href=\"{href}\" style=\"display:inline-block;padding:6px 16px;background:#3d7bd9;color:#fff;\
+             border-radius:4px;text-decoration:none\">Tải lại trang</a></p>\
+             <details><summary>Chi tiết lỗi (gửi kèm khi báo lỗi)</summary>\
+             <pre style=\"white-space:pre-wrap;font-size:12px\">{}</pre></details></div>",
+            html_escape(&detail)
+        ));
+        let _ = body.append_child(&el);
+    }
+
     pub fn start() {
+        install_crash_notice();
         eframe::WebLogger::init(log::LevelFilter::Info).ok();
         register_offline();
         cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {

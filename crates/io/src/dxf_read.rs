@@ -487,8 +487,11 @@ fn acad_table(tags: &[Tag]) -> Table {
         let mut text: String = cell.iter().filter(|x| x.code == 2 || x.code == 3).map(Tag::str).collect();
         text.push_str(&c.s(1).unwrap_or_default());
         let span = |code: i32| c.i(code).and_then(|v| u32::try_from(v).ok());
-        let merged = match (c.i(173).unwrap_or(0) != 0, span(176), span(175)) {
-            (true, Some(rs), Some(cs)) if rs >= 1 && cs >= 1 && (rs, cs) != (1, 1) => Some((rs, cs)),
+        // The top-left cell of a merge carries the span (176 rows, 175 columns). Its merge flag
+        // (173) is 1 in CADCraft's files but 0 in others (acadrust 0.6.9 sets it only on the
+        // covered cells), so the span alone decides; covered cells have spans 0.
+        let merged = match (span(176), span(175)) {
+            (Some(rs), Some(cs)) if rs >= 1 && cs >= 1 && (rs, cs) != (1, 1) => Some((rs, cs)),
             _ => None,
         };
         flat.push(TableCell { text, merged });

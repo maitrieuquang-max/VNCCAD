@@ -8,6 +8,9 @@ on:
     branches: [vnccad, main]
     # VNCCad: a tag v* also publishes a GitHub Release with the packages and the test kit.
     tags: ['v*']
+  # VNCCad: build and browser-test every pull request too (nothing is published from a PR: the
+  # Pages and Release jobs only run for main and tags).
+  pull_request:
   workflow_dispatch:
 
 env:

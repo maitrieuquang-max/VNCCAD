@@ -217,6 +217,42 @@ fn hostile_dxf_does_not_panic() {
     }
 }
 
+/// VNCCad: a damaged DWG is an error, never a crash. acadrust 0.6.1 panicked (index out of
+/// bounds in the R2007 decompressor) or aborted the process outright (a multi-exabyte
+/// allocation from a corrupt section size) on a few hundred byte-flipped copies of an ordinary
+/// drawing; an abort can't be caught, so it closed VNCCad with every open drawing. Every saved
+/// version is damaged the same way here, deterministically.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn damaged_dwg_is_an_error_not_a_crash() {
+    let d = extension_sample();
+    let mut seed: u64 = 0x5eed_cafe;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        seed >> 33
+    };
+    for v in ["AC1015", "AC1018", "AC1021", "AC1024", "AC1032"] {
+        let mut dd = d.clone();
+        dd.header.set("ACADVER", HVal::Str(v.into()));
+        let Ok(bytes) = write(&dd, "x.dwg") else { continue };
+        for _ in 0..120 {
+            let mut b = bytes.clone();
+            for _ in 0..(1 + next() % 20) {
+                let i = (next() as usize) % b.len();
+                if let Some(x) = b.get_mut(i) {
+                    *x = (next() & 0xff) as u8;
+                }
+            }
+            if next() % 10 == 0 {
+                b.truncate((next() as usize) % b.len());
+            }
+            if let Ok(d) = read(&b, "x.dwg") {
+                let _ = cadcraft_render::build(&d, &Space::Model, &cadcraft_render::Options::default());
+            }
+        }
+    }
+}
+
 #[test]
 fn svg_and_png_export() {
     let d = sample();

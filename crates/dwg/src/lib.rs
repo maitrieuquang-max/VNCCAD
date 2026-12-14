@@ -44,20 +44,18 @@ mod native {
         acadrust::DxfWriter::new(&doc).write_to_vec().map_err(|e| format!("DWG→DXF: {e}"))
     }
 
-    /// VNCCad: R2010+ DWG tables come back with a merged-range list but every cell's span at 1,
-    /// and the DXF writer only writes the spans: put the spans back so merged cells survive.
+    /// VNCCad: DWG tables come back with a merged-range list, but the cells' own merge flags and
+    /// spans are not filled in consistently (R2010+ leaves every span at 1; acadrust 0.6.9 sets
+    /// the span only on the top-left cell and the flag only on the others). The DXF writer only
+    /// writes the cells: rebuild flag and span of every cell from the ranges so merged cells
+    /// survive.
     fn sync_table_merges(doc: &mut acadrust::CadDocument) {
-        let needs = doc.entities().any(|e| {
-            matches!(e, acadrust::EntityType::Table(t) if !t.merged_ranges.is_empty() && !t.rows.iter().any(|r| r.cells.iter().any(|c| c.is_merged())))
-        });
+        let needs = doc.entities().any(|e| matches!(e, acadrust::EntityType::Table(t) if !t.merged_ranges.is_empty()));
         if !needs {
             return;
         }
         for e in doc.entities_mut() {
             let acadrust::EntityType::Table(t) = e else { continue };
-            if t.rows.iter().any(|r| r.cells.iter().any(|c| c.is_merged())) {
-                continue;
-            }
             for r in t.merged_ranges.clone() {
                 if r.right_col < r.left_col || r.bottom_row < r.top_row {
                     continue;

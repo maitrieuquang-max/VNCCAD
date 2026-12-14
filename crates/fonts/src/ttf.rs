@@ -250,9 +250,22 @@ impl OutlinePen for Pen {
 }
 
 /// Cap height of a font in font units at 1000 units per em.
-fn cap_height(f: &FontRef) -> f64 {
+///
+/// VNCCad: fonts with an old OS/2 table (version 0–1: DejaVu, many legacy Vietnamese .Vn and VNI
+/// fonts) have no cap-height field; measure the top of `H` (then `I`) instead of guessing from
+/// the ascent, which drew such text about 10 % too tall.
+fn cap_height(font: &[u8], f: &FontRef) -> f64 {
     let metrics = f.metrics(Size::new(UPEM), LocationRef::default());
-    f64::from(metrics.cap_height.filter(|c| *c > 0.0).unwrap_or(metrics.ascent * 0.72).max(1.0))
+    if let Some(c) = metrics.cap_height.filter(|c| c.is_finite() && *c > 0.0) {
+        return f64::from(c).max(1.0);
+    }
+    for c in ['H', 'I'] {
+        let top = glyph(font, f, c).contours.iter().flatten().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        if top.is_finite() && top > 0.05 * f64::from(UPEM) {
+            return top;
+        }
+    }
+    f64::from((metrics.ascent * 0.72).max(1.0))
 }
 
 fn glyph(font: &[u8], f: &FontRef, c: char) -> Arc<GlyphOutline> {
@@ -295,7 +308,7 @@ pub fn shape_fallback(font: &[u8], s: &str, height: f64, width_factor: f64, obli
 fn shape_with(font: &[u8], s: &str, height: f64, width_factor: f64, oblique: f64, em: bool) -> Option<Shaped> {
     let f = face(font)?;
     let h = if height.is_finite() && height > 0.0 { height } else { 1.0 };
-    let scale = if em { h / (f64::from(UPEM) * IDEOGRAPH_EM) } else { h / cap_height(&f) };
+    let scale = if em { h / (f64::from(UPEM) * IDEOGRAPH_EM) } else { h / cap_height(font, &f) };
     let wf = if width_factor.is_finite() && width_factor.abs() > 1e-6 { width_factor } else { 1.0 };
     let shear = oblique.tan().clamp(-10.0, 10.0);
     let mut out = Shaped::default();
@@ -332,7 +345,7 @@ fn shape_with(font: &[u8], s: &str, height: f64, width_factor: f64, oblique: f64
 /// Width of one line set in a TrueType font.
 pub fn width(font: &[u8], s: &str, height: f64, width_factor: f64) -> Option<f64> {
     let f = face(font)?;
-    let scale = height / cap_height(&f);
+    let scale = height / cap_height(font, &f);
     let wf = if width_factor.is_finite() && width_factor.abs() > 1e-6 { width_factor } else { 1.0 };
     Some(crate::decode_controls(s).iter().map(|(c, _, _)| glyph(font, &f, *c).advance * scale * wf).sum())
 }
