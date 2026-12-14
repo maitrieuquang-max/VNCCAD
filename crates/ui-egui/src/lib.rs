@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod aichat;
 pub mod autosave;
 pub mod canvas;
 pub mod chrome;
@@ -38,6 +39,7 @@ use cadcraft_engine::Session;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use cadcraft_ai as ai;
 pub use control::{ControlRequest, ControlResponse};
 
 /// Persisted UI state (serde, so automation can read and set it).
@@ -47,6 +49,11 @@ pub struct UiState {
     /// VNCCad: the road / bridge tools dialog (profile, sections, quantities, layers).
     #[serde(skip)]
     pub road: Option<RoadDialog>,
+    /// VNCCad: the "Kết nối Claude" dialog is showing; the last message it shows.
+    #[serde(skip)]
+    pub claude_dialog: bool,
+    #[serde(skip)]
+    pub claude_msg: String,
     /// VNCCad: the "attach an open drawing as a reference" chooser is showing.
     #[serde(skip)]
     pub xattach_pick: bool,
@@ -76,6 +83,8 @@ impl Default for UiState {
     fn default() -> Self {
         UiState {
             road: None,
+            claude_dialog: false,
+            claude_msg: String::new(),
             xattach_pick: false,
             show_toolsets: true,
             show_palettes: true,
@@ -120,6 +129,28 @@ pub struct Services {
     /// VNCCad: small preferences kept between runs (tool palette…): read and write by key.
     pub prefs_get: Option<Box<dyn Fn(&str) -> Option<String>>>,
     pub prefs_set: Option<Box<dyn Fn(&str, &str)>>,
+    /// VNCCad (desktop): open the loopback control port for Claude and publish its link file.
+    pub enable_claude: Option<Box<dyn Fn() -> Result<ClaudeLink, String>>>,
+    /// VNCCad (desktop): add VNCCad to the Claude Desktop app; returns a message for the user.
+    pub install_claude: Option<Box<dyn Fn() -> Result<String, String>>>,
+    /// VNCCad (desktop): send one request to an AI service. The host does the network work off
+    /// the UI thread and calls `done` with (HTTP status, body), or an error when nothing came back.
+    #[allow(clippy::type_complexity)]
+    pub ai_http: Option<Box<dyn Fn(ai::HttpRequest, Box<dyn FnOnce(Result<(u16, String), String>) + Send>)>>,
+    /// VNCCad: the saved API key for an AI service (by service id), kept by the host outside the
+    /// program folder and the drawings.
+    pub ai_key_get: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    /// VNCCad: save the key for a service (an empty key forgets it); returns where it was kept.
+    #[allow(clippy::type_complexity)]
+    pub ai_key_set: Option<Box<dyn Fn(&str, &str) -> Result<String, String>>>,
+}
+
+/// VNCCad: an open control port that Claude (through `vnccad-cli mcp --auto`) can drive.
+pub struct ClaudeLink {
+    pub rx: Receiver<ControlRequest>,
+    pub port: u16,
+    /// Close the port and remove the link file.
+    pub stop: Box<dyn FnOnce()>,
 }
 
 pub struct CadApp {
@@ -131,6 +162,8 @@ pub struct CadApp {
     pub status: Option<(String, f64)>,
     pub integrated_titlebar: bool,
     control_rx: Option<Receiver<ControlRequest>>,
+    /// VNCCad: the port and the stopper of the control port shared with Claude, while shared.
+    claude: Option<(u16, Box<dyn FnOnce()>)>,
     pending_shots: Vec<(u64, Option<String>, std::sync::mpsc::Sender<Value>, f64)>,
     queued_shots: Vec<(u64, f64, u32)>,
     shot_token: u64,
@@ -150,6 +183,8 @@ pub struct CadApp {
     pub vd: vdlg::VState,
     /// VNCCad: a text being edited in place on the drawing.
     pub inplace: Option<inplace::InPlace>,
+    /// VNCCad: the AI chat panel.
+    pub aichat: aichat::AiChat,
 }
 
 impl CadApp {
@@ -163,6 +198,7 @@ impl CadApp {
             status: None,
             integrated_titlebar: false,
             control_rx: None,
+            claude: None,
             pending_shots: Vec::new(),
             queued_shots: Vec::new(),
             shot_token: 0,
@@ -177,6 +213,7 @@ impl CadApp {
             new_tool: (String::new(), String::new()),
             vd: vdlg::VState::default(),
             inplace: None,
+            aichat: aichat::AiChat::default(),
         }
     }
 
@@ -189,6 +226,38 @@ impl CadApp {
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {
         self.control_rx = Some(rx);
         self
+    }
+
+    /// VNCCad: start sharing this window with Claude through `link` (replaces any earlier one).
+    pub fn set_claude(&mut self, link: ClaudeLink) {
+        self.stop_claude();
+        self.control_rx = Some(link.rx);
+        self.claude = Some((link.port, link.stop));
+    }
+
+    /// VNCCad: the control port Claude can use, while this window is shared.
+    pub fn claude_port(&self) -> Option<u16> {
+        self.claude.as_ref().map(|c| c.0)
+    }
+
+    /// VNCCad: share this window with Claude (no-op if already shared).
+    pub fn start_claude(&mut self) -> Result<u16, String> {
+        if let Some(p) = self.claude_port() {
+            return Ok(p);
+        }
+        let f = self.services.enable_claude.as_ref().ok_or("Chỉ bản VNCCad cài trên máy tính (Windows) mới cho Claude điều khiển được.")?;
+        let link = f()?;
+        let port = link.port;
+        self.set_claude(link);
+        Ok(port)
+    }
+
+    /// VNCCad: stop sharing this window with Claude.
+    pub fn stop_claude(&mut self) {
+        if let Some((_, stop)) = self.claude.take() {
+            stop();
+            self.control_rx = None;
+        }
     }
 
     /// Run a command programmatically (or a UI command).
@@ -317,6 +386,7 @@ impl CadApp {
             self.styled = true;
         }
         self.drain_control(ctx);
+        aichat::poll(self, ctx);
         // VNCCad: while a command runs (or a command name is being typed), Space and Enter belong
         // to the command line. A button left with keyboard focus (Tab) would otherwise be
         // "clicked" again by Space/Enter, restarting the tool and throwing away the work in hand.
@@ -409,6 +479,7 @@ impl CadApp {
         if has_doc && self.ui.show_palettes {
             palettes::right_palettes(self, ui);
         }
+        aichat::panel(self, ui);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             if has_doc {
                 canvas::show(self, ui);
@@ -420,6 +491,7 @@ impl CadApp {
         autosave::recovery_dialog(self, ui.ctx());
         xattach_dialog(self, ui.ctx());
         road_dialog(self, ui.ctx());
+        claude_dialog(self, ui.ctx());
         dcl_ui::show(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
     }
@@ -497,7 +569,7 @@ impl CadApp {
 /// VNCCad: state of the road / bridge tools dialog.
 #[derive(Clone, Debug)]
 pub struct RoadDialog {
-    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers.
+    /// 0 profile, 1 cross sections, 2 quantity table, 3 layers, 4 sheet frame and styles.
     pub tab: usize,
     pub profile: String,
     pub sections: String,
@@ -507,6 +579,12 @@ pub struct RoadDialog {
     pub xscale: f64,
     pub columns: u32,
     pub with_table: bool,
+    /// VNCCad: sheet frame (KHUNGTEN): size index (A0..A4), portrait, scale, unit index, fields.
+    pub sheet: usize,
+    pub portrait: bool,
+    pub sheet_scale: f64,
+    pub unit: usize,
+    pub fields: [String; 6],
 }
 
 impl Default for RoadDialog {
@@ -523,6 +601,11 @@ impl Default for RoadDialog {
             xscale: 200.0,
             columns: 3,
             with_table: true,
+            sheet: 3,
+            portrait: false,
+            sheet_scale: 100.0,
+            unit: 0,
+            fields: Default::default(),
         }
     }
 }
@@ -537,7 +620,7 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
         .default_width(560.0)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN"].iter().enumerate() {
+                for (i, t) in ["Trắc dọc", "Trắc ngang", "Bảng khối lượng", "Layer TCVN", "Khung tên"].iter().enumerate() {
                     if ui.selectable_label(st.tab == i, *t).clicked() {
                         st.tab = i;
                     }
@@ -584,6 +667,58 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
                         run = Some(("bangkl", json!({ "data": st.quantities })));
                     }
                 }
+                4 => {
+                    const SIZES: [&str; 5] = ["A0", "A1", "A2", "A3", "A4"];
+                    const UNITS: [&str; 3] = ["mm", "cm", "m"];
+                    ui.label("Khung bản vẽ theo TCVN 7285:2003 (lề trái 20 mm, các lề khác 10 mm) với khung tên 180 mm có thuộc tính để Bộ bản vẽ điền số tờ, tên bản vẽ.");
+                    ui.horizontal(|ui| {
+                        for (i, n) in SIZES.iter().enumerate() {
+                            if ui.selectable_label(st.sheet == i, *n).clicked() {
+                                st.sheet = i;
+                            }
+                        }
+                        ui.checkbox(&mut st.portrait, "Khổ đứng");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Tỷ lệ 1/");
+                        ui.add(egui::DragValue::new(&mut st.sheet_scale).range(1.0..=100_000.0));
+                        ui.label("Đơn vị bản vẽ");
+                        for (i, n) in UNITS.iter().enumerate() {
+                            if ui.selectable_label(st.unit == i, *n).clicked() {
+                                st.unit = i;
+                            }
+                        }
+                    });
+                    egui::Grid::new("vn_khung_fields").num_columns(2).show(ui, |ui| {
+                        for (i, label) in ["Dự án", "Hạng mục", "Tên bản vẽ", "Số tờ", "Đơn vị thiết kế", "Thiết kế"].iter().enumerate() {
+                            ui.label(*label);
+                            if let Some(f) = st.fields.get_mut(i) {
+                                ui.add(egui::TextEdit::singleline(f).desired_width(320.0));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                    let unit = UNITS.get(st.unit).copied().unwrap_or("mm");
+                    ui.horizontal(|ui| {
+                        if ui.button("Chèn khung tên").clicked() {
+                            let tags = ["DU_AN", "HANG_MUC", "TEN_BAN_VE", "SO_TO", "DON_VI", "THIET_KE"];
+                            let fields: serde_json::Map<String, serde_json::Value> = tags
+                                .iter()
+                                .zip(st.fields.iter())
+                                .filter(|(_, v)| !v.trim().is_empty())
+                                .map(|(t, v)| ((*t).to_string(), json!(v.trim())))
+                                .collect();
+                            run = Some((
+                                "khungten",
+                                json!({ "size": SIZES.get(st.sheet).copied().unwrap_or("A3"), "orientation": if st.portrait { "dung" } else { "ngang" },
+                                        "scale": st.sheet_scale, "unit": unit, "fields": fields }),
+                            ));
+                        }
+                        if ui.button("Kiểu chữ và kích thước").clicked() {
+                            run = Some(("vnstyles", json!({ "scales": [st.sheet_scale], "unit": unit })));
+                        }
+                    });
+                }
                 _ => {
                     ui.label("Tạo bộ layer đường và cầu với kiểu nét, độ dày nét theo TCVN 8-20:2002 (nét đậm 0,5 mm; nét mảnh 0,25/0,18 mm; tim/trục chấm gạch; cạnh khuất nét đứt).");
                     ui.horizontal(|ui| {
@@ -607,9 +742,62 @@ fn road_dialog(app: &mut CadApp, ctx: &egui::Context) {
             let _ = app.run("new", json!({ "metric": true }));
             app.ui.start_tab = false;
         }
-        if app.run(cmd, params).is_ok() && cmd != "vnlayers" {
+        if app.run(cmd, params).is_ok() && cmd != "vnlayers" && cmd != "vnstyles" {
             app.canvas.zoom_pending = true;
         }
+    }
+}
+
+/// VNCCad: "Kết nối Claude": share this window with Claude and set up Claude Desktop.
+fn claude_dialog(app: &mut CadApp, ctx: &egui::Context) {
+    if !app.ui.claude_dialog {
+        return;
+    }
+    let mut open = true;
+    let mut action: Option<&'static str> = None;
+    let desktop = app.services.enable_claude.is_some();
+    let port = app.claude_port();
+    egui::Window::new("Kết nối Claude").open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
+        if !desktop {
+            ui.label("Claude chỉ điều khiển được bản VNCCad cài trên máy tính (Windows).");
+            ui.label("Trên bản web, hãy dùng VNCCad bản Windows rồi mở lại hộp thoại này.");
+            return;
+        }
+        ui.label("Bước 1 (làm một lần): thêm VNCCad vào ứng dụng Claude Desktop.");
+        if ui.button("Cài vào Claude Desktop").clicked() {
+            action = Some("install");
+        }
+        ui.add_space(6.0);
+        ui.label("Bước 2: cho Claude vẽ vào cửa sổ này.");
+        match port {
+            Some(p) => {
+                ui.colored_label(egui::Color32::from_rgb(70, 170, 90), format!("Claude đang điều khiển được VNCCad (cổng 127.0.0.1:{p})."));
+                if ui.button("Ngừng cho Claude điều khiển").clicked() {
+                    action = Some("off");
+                }
+            }
+            None => {
+                ui.label("Đang tắt: Claude chỉ vẽ trên một bản vẽ ẩn.");
+                if ui.button("Cho Claude điều khiển VNCCad").clicked() {
+                    action = Some("on");
+                }
+            }
+        }
+        ui.add_space(6.0);
+        ui.small(
+            "Chỉ chương trình trên máy này, có mã phiên VNCCad vừa tạo, mới điều khiển được. Mọi thay đổi của Claude đều hoàn tác được bằng Undo.",
+        );
+        if !app.ui.claude_msg.is_empty() {
+            ui.separator();
+            ui.label(app.ui.claude_msg.as_str());
+        }
+    });
+    if !open {
+        app.ui.claude_dialog = false;
+        app.ui.claude_msg.clear();
+    }
+    if let Some(a) = action {
+        let _ = menus::run_ui_command(app, "claude", &json!({ "action": a }));
     }
 }
 

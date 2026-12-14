@@ -1,10 +1,18 @@
 # CADCraft control protocol
 
-Start the desktop app with `--control PORT` (or `CADCRAFT_CONTROL_PORT=PORT`). It listens on
+Start the desktop app with `--control PORT` (or `CADCRAFT_CONTROL_PORT=PORT`; `0` picks a free
+port), or turn on **Tools > Kết nối Claude… > Cho Claude điều khiển VNCCad**. It listens on
 `127.0.0.1:PORT` for JSON lines: one request per line, one reply per line.
 
+VNCCad: the app writes the port and a fresh random token to its link file,
+`claude-link.json` in the user's VNCCad data folder (`%LOCALAPPDATA%\VNCCad` on Windows; the
+`VNCCAD_LINK_FILE` variable overrides it), and removes it when sharing stops. Every request must
+carry that token; a request without it, or any line that is not a JSON object (such as a
+browser's `POST / HTTP/1.1`), is refused and the connection is closed. Refusals that mean "this
+window is no longer shared" carry `"gone": true`.
+
 ```json
-{"id": 1, "method": "cmdline.input", "params": {"text": "circle 0,0 5"}}
+{"id": 1, "token": "…", "method": "cmdline.input", "params": {"text": "circle 0,0 5"}}
 {"id": 1, "ok": true, "result": {"prompt": "Command:", "output": ["Command: CIRCLE"], ...}}
 ```
 
@@ -30,5 +38,6 @@ Errors come back as `{"id": …, "ok": false, "error": "message"}`.
 | `ui.render` | `{path?, width?, height?}` | Headless render of the current view of the drawing. |
 | `app.open` / `app.save` / `app.quit` | `{path}` | File operations. |
 
-The MCP server (`cadcraft-cli mcp --connect 127.0.0.1:PORT`) wraps this protocol; headless
-(`cadcraft-cli mcp`) it serves the same methods from an in-process session.
+The MCP server (`vnccad-cli mcp --auto`, or `--connect 127.0.0.1:PORT`, which takes the token
+from the link file) wraps this protocol; headless (`vnccad-cli mcp`) it serves the same methods
+from an in-process session.

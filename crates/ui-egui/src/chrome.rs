@@ -30,7 +30,11 @@ const TOOLBAR: &[&[(Icon, &str, &str)]] = &[
         (Icon::Blocks, "ui.dialog.blocks", "Blocks"),
     ],
     &[(Icon::Measure, "dist", "Measure Distance"), (Icon::List, "list", "List"), (Icon::Area, "area", "Area")],
-    &[(Icon::Help, "ui.dialog.about", "Help")],
+    &[
+        (Icon::AiChat, "ui.aichat", "Trợ lý AI: nhờ Claude, Gemini, Ollama… vẽ theo yêu cầu"),
+        (Icon::Ai, "ui.claude", "Kết nối Claude: cho Claude vẽ trong VNCCad"),
+        (Icon::Help, "ui.dialog.about", "Help"),
+    ],
 ];
 
 /// Title row (with the integrated macOS title bar) and the Tool Bar.
@@ -235,7 +239,8 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         // Right side: toggles, right-aligned.
         let s = app.session.settings.clone();
         use cadcraft_engine::snap::mode;
-        let toggles: Vec<(Icon, bool, &str, &str)> = vec![
+        let claude_on = app.claude_port().is_some();
+        let mut toggles: Vec<(Icon, bool, &str, &str)> = vec![
             (Icon::Grid, s.gridmode, "grid", "Grid (F7)"),
             (Icon::Snap, s.snapmode, "snap", "Snap Mode (F9)"),
             (Icon::Ortho, s.orthomode, "ortho", "Ortho Mode (F8)"),
@@ -251,6 +256,10 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::Workspace, false, "ui.noop", "Workspace Switching"),
             (Icon::Gear, false, "ui.dialog.dsettings", "Drafting Settings"),
         ];
+        // VNCCad (desktop): lit while Claude may drive this window.
+        if app.services.enable_claude.is_some() {
+            toggles.insert(0, (Icon::Ai, claude_on, "ui.claude", if claude_on { "Claude đang điều khiển được VNCCad" } else { "Kết nối Claude" }));
+        }
         let size = 20.0;
         let mut rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
         let coords_w = 210.0;

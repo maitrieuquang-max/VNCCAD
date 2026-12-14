@@ -12,6 +12,10 @@ pub const MENUS: &[&str] = &["File", "Edit", "View", "Insert", "Format", "Tools"
 pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.open", "Open...", &[], Some("Cmd+O")),
     ("ui.road", "Road & Bridge Tools...", &["Tools", "Road & Bridge Tools..."], None),
+    ("ui.claude", "Kết nối Claude...", &["Tools", "Kết nối Claude..."], None),
+    ("claude", "Kết nối Claude (CLAUDE)", &[], None),
+    ("ui.aichat", "Trợ lý AI (chat)...", &["Tools", "Trợ lý AI (chat)..."], None),
+    ("aichat", "Trợ lý AI (AICHAT)", &[], None),
     ("ui.saveas", "Save As...", &[], None),
     ("ui.sample", "Open Sample Drawing", &["Help", "Open Sample Drawing"], None),
     ("ui.toggle.toolsets", "Tool Sets", &["Window", "Tool Sets"], Some("Cmd+3")),
@@ -181,6 +185,38 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
             }
             Ok(Value::Null)
         }
+        // VNCCad: share the window with Claude. With no parameters (menu, tool bar, typed
+        // CLAUDE) the dialog opens; programmatic calls pass {action: "on" | "off" | "install"}.
+        "ui.claude" | "claude" => {
+            let action = params.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+            let r = match action.as_str() {
+                "" => {
+                    app.ui.claude_dialog = true;
+                    return Some(Ok(Value::Null));
+                }
+                "on" => app
+                    .start_claude()
+                    .map(|p| json!({ "shared": true, "port": p, "message": format!("Claude đã điều khiển được VNCCad (cổng 127.0.0.1:{p}).") })),
+                "off" => {
+                    app.stop_claude();
+                    Ok(json!({ "shared": false, "message": "Đã ngừng cho Claude điều khiển VNCCad." }))
+                }
+                "install" => match app.services.install_claude.as_ref() {
+                    Some(f) => f().map(|m| json!({ "message": m })),
+                    None => Err("Chỉ bản VNCCad cài trên máy tính mới cài được vào Claude Desktop.".to_string()),
+                },
+                other => Err(format!("CLAUDE: không hiểu \"{other}\" (dùng on, off hoặc install)")),
+            };
+            let msg = match &r {
+                Ok(v) => v.get("message").and_then(Value::as_str).unwrap_or("").to_string(),
+                Err(e) => e.clone(),
+            };
+            app.session.echo(msg.clone());
+            app.ui.claude_msg = msg;
+            r
+        }
+        // VNCCad: the AI chat panel. No parameters toggle it; {open: bool} sets it.
+        "ui.aichat" | "aichat" => crate::aichat::command(app, params),
         "ui.road" => {
             app.ui.road = Some(app.ui.road.take().unwrap_or_default());
             Ok(Value::Null)

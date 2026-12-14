@@ -14,20 +14,41 @@ pub trait Backend {
     /// True when a real UI is attached (`ui.screenshot` works).
     fn has_ui(&self) -> bool;
     fn describe(&self) -> String;
+    /// VNCCad: where calls go right now (`window`: a VNCCad window is being driven).
+    fn status(&mut self) -> Value {
+        json!({"window": self.has_ui(), "detail": self.describe()})
+    }
 }
+
+/// Marker in errors that mean the app can no longer be reached (closed, sharing turned off).
+pub(crate) const REMOTE_GONE: &str = "VNCCad window unreachable";
 
 /// A running CADCraft app reached through its loopback control port.
 pub struct Remote {
     addr: String,
     conn: Option<(BufReader<TcpStream>, TcpStream)>,
     next_id: u64,
+    /// VNCCad: the session token the app published in its link file; sent with every request.
+    token: Option<String>,
 }
 
 impl Remote {
+    /// Connect to `addr`. The token is taken from the app's link file when it names the same
+    /// port (see [`crate::link`]); use [`Remote::connect_with_token`] to give it yourself.
     pub fn connect(addr: &str) -> std::io::Result<Self> {
-        let mut r = Self { addr: addr.to_string(), conn: None, next_id: 1 };
+        let port = addr.rsplit(':').next().and_then(|p| p.parse::<u16>().ok());
+        let token = crate::link::Link::read().filter(|l| Some(l.port) == port).map(|l| l.token);
+        Self::connect_with_token(addr, token)
+    }
+    pub fn connect_with_token(addr: &str, token: Option<String>) -> std::io::Result<Self> {
+        let mut r = Self { addr: addr.to_string(), conn: None, next_id: 1, token };
         r.reconnect()?;
         Ok(r)
+    }
+    /// Connect to the VNCCad window that published the link file, if one is running.
+    pub fn from_link() -> Option<Self> {
+        let l = crate::link::Link::read()?;
+        Self::connect_with_token(&l.addr(), Some(l.token)).ok()
     }
     fn reconnect(&mut self) -> std::io::Result<()> {
         self.conn = None;
@@ -68,14 +89,21 @@ impl Backend for Remote {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
-        let line = json!({"id": id, "method": method, "params": params}).to_string();
+        let mut msg = json!({"id": id, "method": method, "params": params});
+        if let (Some(t), Some(o)) = (&self.token, msg.as_object_mut()) {
+            o.insert("token".into(), json!(t));
+        }
+        let line = msg.to_string();
         let reply = match self.roundtrip(&line) {
             Ok(r) => r,
-            Err(_) => self.roundtrip(&line).map_err(|e| format!("CADCraft at {}: {e}", self.addr))?,
+            Err(_) => self.roundtrip(&line).map_err(|e| format!("{REMOTE_GONE} at {}: {e}", self.addr))?,
         };
         let v: Value = serde_json::from_str(&reply).map_err(|e| format!("bad reply: {e}"))?;
         if v.get("ok").and_then(Value::as_bool) == Some(true) {
             Ok(v.get("result").cloned().unwrap_or(Value::Null))
+        } else if v.get("gone").and_then(Value::as_bool) == Some(true) {
+            self.conn = None;
+            Err(format!("{REMOTE_GONE}: {}", v.get("error").and_then(Value::as_str).unwrap_or("refused")))
         } else {
             Err(v.get("error").and_then(Value::as_str).unwrap_or("error").to_string())
         }
@@ -84,7 +112,7 @@ impl Backend for Remote {
         true
     }
     fn describe(&self) -> String {
-        format!("connected to CADCraft at {}", self.addr)
+        format!("connected to the VNCCad window at {}", self.addr)
     }
 }
 
@@ -184,5 +212,65 @@ impl Backend for Headless {
     }
     fn describe(&self) -> String {
         "headless CADCraft session".into()
+    }
+}
+
+/// VNCCad (`vnccad-cli mcp --auto`, what Claude Desktop runs): drive the VNCCad window whose
+/// user turned on *Cho Claude điều khiển* when there is one, otherwise a headless session.
+/// The link file is checked on every call, so the user can open or close the window while
+/// Claude is connected.
+#[derive(Default)]
+pub struct Auto {
+    headless: Headless,
+    remote: Option<Remote>,
+    link: Option<crate::link::Link>,
+}
+
+impl Auto {
+    fn refresh(&mut self) {
+        let now = crate::link::Link::read();
+        if now != self.link {
+            self.remote = now.as_ref().and_then(|l| Remote::connect_with_token(&l.addr(), Some(l.token.clone())).ok());
+            self.link = if self.remote.is_some() { now } else { None };
+        }
+    }
+    /// True when calls go to a VNCCad window.
+    pub fn on_window(&mut self) -> bool {
+        self.refresh();
+        self.remote.is_some()
+    }
+}
+
+impl Backend for Auto {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.refresh();
+        if let Some(r) = self.remote.as_mut() {
+            match r.call(method, params.clone()) {
+                Err(e) if e.contains(REMOTE_GONE) => {
+                    // The window closed or stopped sharing: say so rather than silently
+                    // switching to a blank headless drawing in the middle of a task.
+                    self.remote = None;
+                    self.link = None;
+                    return Err(format!(
+                        "Cửa sổ VNCCad không còn cho Claude điều khiển ({e}). Lệnh tiếp theo sẽ chạy trên một bản vẽ ẩn, trừ khi người dùng bật lại \"Cho Claude điều khiển\"."
+                    ));
+                }
+                other => return other,
+            }
+        }
+        self.headless.call(method, params)
+    }
+    fn has_ui(&self) -> bool {
+        true
+    }
+    fn describe(&self) -> String {
+        match &self.link {
+            Some(l) if self.remote.is_some() => format!("connected to the VNCCad window at {}", l.addr()),
+            _ => "headless VNCCad session (no VNCCad window is shared; the user can share one with Tools > Kết nối Claude)".into(),
+        }
+    }
+    fn status(&mut self) -> Value {
+        let window = self.on_window();
+        json!({"window": window, "detail": self.describe()})
     }
 }
