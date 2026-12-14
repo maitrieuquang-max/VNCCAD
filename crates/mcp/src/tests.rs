@@ -113,6 +113,36 @@ fn vnccad_recipe_runs_headless() {
 }
 
 #[test]
+fn generators_run_through_mcp_and_save_as_dwg() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: Some(|d, space, opts| cadcraft_io::plot(d, space, opts).map_err(|e| e.to_string())),
+    });
+    let mut s = Server::new(Box::new(Headless::default()));
+    tool(&mut s, "new_drawing", json!({"metric": true}));
+    let r = tool(&mut s, "execute", json!({"command": "mcndh", "params": {"origin": [0, 0]}})).to_string();
+    assert!(r.contains("diện tích đắp"), "{r}");
+    let r = tool(&mut s, "execute", json!({"command": "vncau", "params": {"spans": [20, 20], "origin": [0, -200]}})).to_string();
+    assert!(r.contains("2 nhịp"), "{r}");
+    let r = tool(&mut s, "execute", json!({"command": "thepdam", "params": {"origin": [0, -20000]}})).to_string();
+    assert!(r.contains("kg"), "{r}");
+    let list = call(&mut s, 9, "prompts/list", json!({})).to_string();
+    for name in ["mat_cat_dien_hinh", "bo_tri_chung_cau", "cot_thep"] {
+        assert!(list.contains(name), "{name}");
+    }
+    let dir = std::env::temp_dir().join(format!("vnccad-gen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("sinh.dwg");
+    tool(&mut s, "save", json!({"path": p.to_string_lossy()}));
+    let bytes = std::fs::read(&p).unwrap();
+    let back = cadcraft_io::read(&bytes, "sinh.dwg").unwrap();
+    assert!(back.model.iter().any(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Table(_))));
+    assert!(back.model.iter().any(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Hatch(_))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn link_file_parsing_is_strict() {
     use crate::link::{Link, new_token};
     let l = Link { port: 51234, token: new_token(), pid: 7 };

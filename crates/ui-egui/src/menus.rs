@@ -14,6 +14,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.road", "Road & Bridge Tools...", &["Tools", "Road & Bridge Tools..."], None),
     ("ui.claude", "Kết nối Claude...", &["Tools", "Kết nối Claude..."], None),
     ("claude", "Kết nối Claude (CLAUDE)", &[], None),
+    ("ui.aichat", "Trợ lý AI (chat)...", &["Tools", "Trợ lý AI (chat)..."], None),
+    ("aichat", "Trợ lý AI (AICHAT)", &[], None),
     ("ui.saveas", "Save As...", &[], None),
     ("ui.sample", "Open Sample Drawing", &["Help", "Open Sample Drawing"], None),
     ("ui.toggle.toolsets", "Tool Sets", &["Window", "Tool Sets"], Some("Cmd+3")),
@@ -213,6 +215,8 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
             app.ui.claude_msg = msg;
             r
         }
+        // VNCCad: the AI chat panel. No parameters toggle it; {open: bool} sets it.
+        "ui.aichat" | "aichat" => crate::aichat::command(app, params),
         "ui.road" => {
             app.ui.road = Some(app.ui.road.take().unwrap_or_default());
             Ok(Value::Null)

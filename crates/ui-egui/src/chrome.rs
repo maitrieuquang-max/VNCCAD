@@ -30,7 +30,11 @@ const TOOLBAR: &[&[(Icon, &str, &str)]] = &[
         (Icon::Blocks, "ui.dialog.blocks", "Blocks"),
     ],
     &[(Icon::Measure, "dist", "Measure Distance"), (Icon::List, "list", "List"), (Icon::Area, "area", "Area")],
-    &[(Icon::Ai, "ui.claude", "Kết nối Claude: cho Claude vẽ trong VNCCad"), (Icon::Help, "ui.dialog.about", "Help")],
+    &[
+        (Icon::AiChat, "ui.aichat", "Trợ lý AI: nhờ Claude, Gemini, Ollama… vẽ theo yêu cầu"),
+        (Icon::Ai, "ui.claude", "Kết nối Claude: cho Claude vẽ trong VNCCad"),
+        (Icon::Help, "ui.dialog.about", "Help"),
+    ],
 ];
 
 /// Title row (with the integrated macOS title bar) and the Tool Bar.

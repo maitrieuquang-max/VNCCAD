@@ -8,6 +8,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod aichat;
 pub mod autosave;
 pub mod canvas;
 pub mod chrome;
@@ -38,6 +39,7 @@ use cadcraft_engine::Session;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use cadcraft_ai as ai;
 pub use control::{ControlRequest, ControlResponse};
 
 /// Persisted UI state (serde, so automation can read and set it).
@@ -131,6 +133,16 @@ pub struct Services {
     pub enable_claude: Option<Box<dyn Fn() -> Result<ClaudeLink, String>>>,
     /// VNCCad (desktop): add VNCCad to the Claude Desktop app; returns a message for the user.
     pub install_claude: Option<Box<dyn Fn() -> Result<String, String>>>,
+    /// VNCCad (desktop): send one request to an AI service. The host does the network work off
+    /// the UI thread and calls `done` with (HTTP status, body), or an error when nothing came back.
+    #[allow(clippy::type_complexity)]
+    pub ai_http: Option<Box<dyn Fn(ai::HttpRequest, Box<dyn FnOnce(Result<(u16, String), String>) + Send>)>>,
+    /// VNCCad: the saved API key for an AI service (by service id), kept by the host outside the
+    /// program folder and the drawings.
+    pub ai_key_get: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    /// VNCCad: save the key for a service (an empty key forgets it); returns where it was kept.
+    #[allow(clippy::type_complexity)]
+    pub ai_key_set: Option<Box<dyn Fn(&str, &str) -> Result<String, String>>>,
 }
 
 /// VNCCad: an open control port that Claude (through `vnccad-cli mcp --auto`) can drive.
@@ -171,6 +183,8 @@ pub struct CadApp {
     pub vd: vdlg::VState,
     /// VNCCad: a text being edited in place on the drawing.
     pub inplace: Option<inplace::InPlace>,
+    /// VNCCad: the AI chat panel.
+    pub aichat: aichat::AiChat,
 }
 
 impl CadApp {
@@ -199,6 +213,7 @@ impl CadApp {
             new_tool: (String::new(), String::new()),
             vd: vdlg::VState::default(),
             inplace: None,
+            aichat: aichat::AiChat::default(),
         }
     }
 
@@ -371,6 +386,7 @@ impl CadApp {
             self.styled = true;
         }
         self.drain_control(ctx);
+        aichat::poll(self, ctx);
         // VNCCad: while a command runs (or a command name is being typed), Space and Enter belong
         // to the command line. A button left with keyboard focus (Tab) would otherwise be
         // "clicked" again by Space/Enter, restarting the tool and throwing away the work in hand.
@@ -463,6 +479,7 @@ impl CadApp {
         if has_doc && self.ui.show_palettes {
             palettes::right_palettes(self, ui);
         }
+        aichat::panel(self, ui);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             if has_doc {
                 canvas::show(self, ui);

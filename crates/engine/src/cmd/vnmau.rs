@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// Drawing units per paper millimetre for `scale` and `unit` (model space).
-fn units_per_mm(scale: f64, unit: &str) -> f64 {
+pub(crate) fn units_per_mm(scale: f64, unit: &str) -> f64 {
     match unit {
         "m" => scale / 1000.0,
         "cm" => scale / 10.0,
@@ -57,7 +57,7 @@ fn unit_of(p: &Value) -> Result<&'static str> {
 }
 
 /// Run another command as part of this one (one undo step for the whole template).
-fn quietly(s: &mut Session, id: &str, p: &Value) -> Result<Value> {
+pub(crate) fn quietly(s: &mut Session, id: &str, p: &Value) -> Result<Value> {
     let n = s.state().map(|st| st.undo.len()).unwrap_or(0);
     let r = s.execute(id, p);
     if let Ok(st) = s.state_mut() {
@@ -66,13 +66,13 @@ fn quietly(s: &mut Session, id: &str, p: &Value) -> Result<Value> {
     r
 }
 
-fn dimstyle_name(scale: f64, unit: &str) -> String {
+pub(crate) fn dimstyle_name(scale: f64, unit: &str) -> String {
     let sc = if scale.fract() == 0.0 { format!("{scale:.0}") } else { format!("{scale}") };
     if unit == "mm" { format!("VN_1-{sc}") } else { format!("VN_1-{sc}_{unit}") }
 }
 
 /// Make sure the `VN` text style exists (font `font`, height 0 = set per text).
-fn ensure_text_style(s: &mut Session, font: &str) -> Result<()> {
+pub(crate) fn ensure_text_style(s: &mut Session, font: &str) -> Result<()> {
     quietly(s, "style", &json!({ "name": "VN", "font": font, "height": 0.0, "widthFactor": 1.0 }))?;
     Ok(())
 }
