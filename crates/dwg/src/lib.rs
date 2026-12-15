@@ -40,8 +40,20 @@ mod native {
             .map_err(|_| "the DWG reader failed on this file".to_string())?
             .map_err(|e| format!("DWG: {e}"))?;
         let mut doc = doc;
+        drop_ole_frames(&mut doc);
         sync_table_merges(&mut doc);
         acadrust::DxfWriter::new(&doc).write_to_vec().map_err(|e| format!("DWG→DXF: {e}"))
+    }
+
+    /// VNCCad: OLE frames (embedded Excel sheets, pictures pasted from Word) carry their whole
+    /// object as binary data. VNCCad doesn't show them, yet in a big site layout they were a
+    /// quarter of the text handed to the DXF reader (64 MB of 233 MB): leave them out.
+    fn drop_ole_frames(doc: &mut acadrust::CadDocument) {
+        let ole: Vec<acadrust::Handle> =
+            doc.entities().filter(|e| matches!(e, acadrust::EntityType::Ole2Frame(_))).map(|e| e.common().handle).collect();
+        for h in ole {
+            doc.remove_entity_arc(h);
+        }
     }
 
     /// VNCCad: DWG tables come back with a merged-range list, but the cells' own merge flags and

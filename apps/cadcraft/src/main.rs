@@ -221,7 +221,9 @@ fn main() -> eframe::Result {
             for f in &files {
                 app.open_path(f);
             }
-            if app.session.docs.is_empty() {
+            // VNCCad: a big file given on the command line opens in the background; no empty
+            // drawing beside it.
+            if app.session.docs.is_empty() && app.loading.is_none() {
                 app.session.new_drawing(false);
             }
             Ok(Box::new(App(

@@ -35,6 +35,10 @@ pub enum Value {
 }
 
 impl Value {
+    /// True for a text value equal to `s` (without copying it).
+    pub fn is_str(&self, s: &str) -> bool {
+        matches!(self, Value::Str(v) if v == s)
+    }
     pub fn as_str(&self) -> String {
         match self {
             Value::Str(s) | Value::Hex(s) => s.clone(),
@@ -152,7 +156,7 @@ fn typed(code: i32, text: &str) -> Value {
         }
         Kind::Bool => Value::Bool(t.parse::<i64>().unwrap_or(0) != 0),
         Kind::Hex => Value::Hex(t.to_string()),
-        Kind::Str => Value::Str(text.trim_end_matches(['\r', '\n']).to_string()),
+        Kind::Str => Value::Str(unescape_unicode(text.trim_end_matches(['\r', '\n']))),
     }
 }
 
@@ -161,9 +165,15 @@ const MAX_TAGS: usize = 50_000_000;
 
 /// Decode bytes as text: UTF-8 when valid, otherwise Latin-1 (old ANSI_1252 files).
 fn decode_text(b: &[u8]) -> String {
+    decode_text_ref(b).into_owned()
+}
+
+/// VNCCad: like `decode_text`, without copying valid UTF-8 (a big DWG's DXF rendition runs to
+/// hundreds of MB; a second copy of it doubled the memory an open needed).
+fn decode_text_ref(b: &[u8]) -> std::borrow::Cow<'_, str> {
     match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) => b.iter().map(|&c| char::from(c)).collect(),
+        Ok(s) => std::borrow::Cow::Borrowed(s),
+        Err(_) => std::borrow::Cow::Owned(b.iter().map(|&c| char::from(c)).collect()),
     }
 }
 
@@ -172,7 +182,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Tag>> {
     if bytes.starts_with(BINARY_SENTINEL) {
         return parse_binary(bytes.get(BINARY_SENTINEL.len()..).unwrap_or(&[]));
     }
-    parse_ascii(&decode_text(bytes))
+    parse_ascii(&decode_text_ref(bytes))
 }
 
 /// Unescape `\U+XXXX` sequences used by DXF R2007+ for non-ASCII characters.
@@ -227,10 +237,6 @@ pub fn parse_ascii(text: &str) -> Result<Vec<Tag>> {
         let code: i32 = ct.parse().map_err(|_| DxfError::BadCode { line: ln + 1, text: ct.chars().take(40).collect() })?;
         let Some((_, val)) = lines.next() else { return Err(DxfError::Eof) };
         let v = typed(code, val);
-        let v = match v {
-            Value::Str(s) => Value::Str(unescape_unicode(&s)),
-            o => o,
-        };
         tags.push(Tag { code, value: v });
         if tags.len() > MAX_TAGS {
             return Err(DxfError::TooLarge);
@@ -410,6 +416,46 @@ pub fn sections(tags: &[Tag]) -> Vec<Section> {
     out
 }
 
+/// VNCCad: `sections`, taking the tags instead of copying them (half the memory on a big file).
+pub fn into_sections(tags: Vec<Tag>) -> Vec<Section> {
+    let mut out = Vec::new();
+    let mut it = tags.into_iter();
+    while let Some(t) = it.next() {
+        if !(t.code == 0 && t.value.is_str("SECTION")) {
+            continue;
+        }
+        let mut name = String::new();
+        let mut body = Vec::new();
+        let mut first = true;
+        for t in it.by_ref() {
+            if t.code == 0 && t.value.is_str("ENDSEC") {
+                break;
+            }
+            if first && t.code == 2 {
+                name = t.str();
+            } else {
+                body.push(t);
+            }
+            first = false;
+        }
+        out.push(Section { name, tags: body });
+    }
+    out
+}
+
+/// VNCCad: `records`, taking the tags instead of copying them.
+pub fn into_records(tags: Vec<Tag>) -> Vec<(String, Vec<Tag>)> {
+    let mut out: Vec<(String, Vec<Tag>)> = Vec::new();
+    for t in tags {
+        if t.code == 0 {
+            out.push((t.str(), Vec::new()));
+        } else if let Some(last) = out.last_mut() {
+            last.1.push(t);
+        }
+    }
+    out
+}
+
 /// Split a run of tags into records starting at each code-0 tag: (type, tags after the 0).
 pub fn records(tags: &[Tag]) -> Vec<(String, Vec<Tag>)> {
     let mut out: Vec<(String, Vec<Tag>)> = Vec::new();
@@ -426,6 +472,43 @@ pub fn records(tags: &[Tag]) -> Vec<(String, Vec<Tag>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VNCCad: the moving split gives the same sections and records as the copying one.
+    #[test]
+    fn into_sections_and_records_match_the_copying_split() {
+        let tags = vec![
+            Tag::s(0, "SECTION"),
+            Tag::s(2, "HEADER"),
+            Tag::s(9, "$ACADVER"),
+            Tag::s(1, "AC1027"),
+            Tag::s(0, "ENDSEC"),
+            Tag::s(0, "SECTION"),
+            Tag::s(2, "ENTITIES"),
+            Tag::s(0, "LINE"),
+            Tag::s(8, "0"),
+            Tag::f(10, 1.5),
+            Tag::s(0, "CIRCLE"),
+            Tag::f(40, 2.0),
+            Tag::s(0, "ENDSEC"),
+            Tag::s(0, "EOF"),
+        ];
+        let copied = sections(&tags);
+        let moved = into_sections(tags);
+        assert_eq!(copied.len(), moved.len());
+        for (a, b) in copied.iter().zip(&moved) {
+            assert_eq!(a.name, b.name);
+            assert_eq!(a.tags, b.tags);
+            assert_eq!(records(&a.tags), into_records(b.tags.clone()));
+        }
+        assert_eq!(moved.get(1).map(|s| into_records(s.tags.clone()).len()), Some(2));
+    }
+
+    /// VNCCad: `\U+` escapes are still decoded once the copy of the text is gone.
+    #[test]
+    fn unicode_escapes_still_decoded() {
+        let tags = parse(b"0\nTEXT\n1\nC\\U+1EA7u\n0\nEOF\n").unwrap_or_default();
+        assert_eq!(tags.get(1).map(Tag::str).as_deref(), Some("C\u{1ea7}u"));
+    }
 
     #[test]
     fn ascii_roundtrip() {
