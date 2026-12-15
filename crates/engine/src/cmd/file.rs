@@ -226,10 +226,37 @@ pub(crate) fn open_bytes(s: &mut Session, bytes: &[u8], name: &str, path: Option
         s.input(crate::Input::Text(block))?;
         return Ok(s.active);
     }
+    let (d, vn) = read_drawing(bytes, name)?;
+    Ok(install_drawing(s, d, vn, name, path))
+}
+
+/// A drawing read from a file and ready to open, with what the legacy Vietnamese font
+/// conversion changed. Made by [`read_drawing`], opened by [`finish_open`].
+pub struct ReadDrawing {
+    pub drawing: Drawing,
+    pub vn: cadcraft_doc::vnlegacy::VnReport,
+}
+
+/// VNCCad: the slow half of opening a DXF/DWG (reading and converting the file), without the
+/// session, so the desktop app can run it on a background thread and keep its window
+/// responsive while a big drawing loads.
+pub fn read_drawing(bytes: &[u8], name: &str) -> Result<(Drawing, cadcraft_doc::vnlegacy::VnReport)> {
     let hooks = io().ok_or_else(|| bad("open", "file formats are not available in this build"))?;
     let mut d = (hooks.read)(bytes, name).map_err(|e| bad("open", e))?;
     // VNCCad: text in legacy Vietnamese fonts (TCVN3 .VnTime…, VNI-Times…) becomes Unicode.
     let vn = cadcraft_doc::vnlegacy::convert_drawing(&mut d);
+    Ok((d, vn))
+}
+
+/// VNCCad: the quick half of opening a drawing read by [`read_drawing`]: external references,
+/// the new tab, the messages, and RECOVER when it was asked for. `path` is the file's path.
+pub fn finish_open(s: &mut Session, read: ReadDrawing, path: &str) -> usize {
+    let i = install_drawing(s, read.drawing, read.vn, path, Some(path.to_string()));
+    recover_if_asked(s, path);
+    i
+}
+
+fn install_drawing(s: &mut Session, mut d: Drawing, vn: cadcraft_doc::vnlegacy::VnReport, name: &str, path: Option<String>) -> usize {
     // VNCCad: external references are read from their files every time.
     let base = path.as_deref().and_then(|p| std::path::Path::new(p).parent()).map(std::path::Path::to_path_buf);
     let open: Vec<(String, std::sync::Arc<Drawing>)> = s.docs.iter().map(|st| (st.title.clone(), st.doc.clone())).collect();
@@ -245,7 +272,7 @@ pub(crate) fn open_bytes(s: &mut Session, bytes: &[u8], name: &str, path: Option
     if vn.texts > 0 || !vn.styles.is_empty() {
         s.echo(super::vn::report_text(&vn));
     }
-    Ok(i)
+    i
 }
 
 fn run_open(s: &mut Session, p: &Value) -> Result<Value> {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::*;
-use cadcraft_dxf::{Tag, records, sections};
+use cadcraft_dxf::{Tag, into_records, into_sections, records};
 use cadcraft_geom::{PolyVertex, Spline, Vec2, Vec3};
 
 use crate::{IoError, Result};
@@ -1069,7 +1069,21 @@ fn tables(tags: &[Tag], d: &mut Drawing, rx: &mut Rx) {
 /// Read a DXF file into a drawing.
 pub fn read(bytes: &[u8]) -> Result<Drawing> {
     let tags = cadcraft_dxf::parse(bytes).map_err(|e| IoError::Format(e.to_string()))?;
-    let secs = sections(&tags);
+    from_tags(tags)
+}
+
+/// VNCCad: read DXF bytes that are not needed afterwards (a DWG's DXF rendition): they are
+/// freed as soon as they are parsed, so a big file doesn't hold the text and the tags at once.
+pub fn read_vec(bytes: Vec<u8>) -> Result<Drawing> {
+    let tags = cadcraft_dxf::parse(&bytes).map_err(|e| IoError::Format(e.to_string()))?;
+    drop(bytes);
+    from_tags(tags)
+}
+
+fn from_tags(tags: Vec<Tag>) -> Result<Drawing> {
+    // The tags move into their sections and records instead of being copied (a big drawing's
+    // tags run to gigabytes when copied twice).
+    let secs = into_sections(tags);
     if secs.is_empty() {
         return Err(IoError::Format("no sections found".into()));
     }
@@ -1080,12 +1094,12 @@ pub fn read(bytes: &[u8]) -> Result<Drawing> {
     let mut layout_objs: Vec<(String, u32, String, PageSetup)> = Vec::new();
     let mut entities = Vec::new();
     let mut objs = Objects::default();
-    for s in &secs {
-        match s.name.as_str() {
-            "HEADER" => header(&s.tags, &mut d),
-            "TABLES" => tables(&s.tags, &mut d, &mut rx),
+    for cadcraft_dxf::Section { name: sec_name, tags: sec_tags } in secs {
+        match sec_name.as_str() {
+            "HEADER" => header(&sec_tags, &mut d),
+            "TABLES" => tables(&sec_tags, &mut d, &mut rx),
             "BLOCKS" => {
-                let recs = records(&s.tags);
+                let recs = into_records(sec_tags);
                 let mut i = 0;
                 while let Some((k, tg)) = recs.get(i) {
                     if k == "BLOCK" {
@@ -1107,9 +1121,9 @@ pub fn read(bytes: &[u8]) -> Result<Drawing> {
                     }
                 }
             }
-            "ENTITIES" => entities = parse_entities(&records(&s.tags), &mut d, &mut rx),
+            "ENTITIES" => entities = parse_entities(&into_records(sec_tags), &mut d, &mut rx),
             "OBJECTS" => {
-                for (k, tg) in records(&s.tags) {
+                for (k, tg) in into_records(sec_tags) {
                     objs.add(&k, &tg);
                     if k == "LAYOUT" {
                         // Fields after the AcDbLayout marker (AcDbPlotSettings also has a code 1).

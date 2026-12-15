@@ -273,9 +273,16 @@ pub fn handle(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> Ou
         }
         "app.open" => {
             let Some(path) = s("path") else { return err("missing path") };
+            // VNCCad: `"background": true` opens the way File > Open does (a big DXF/DWG is
+            // read on a background thread; `app.loading` reports progress).
+            if p.get("background").and_then(Value::as_bool) == Some(true) {
+                app.open_path(path);
+                return ok(json!({ "loading": app.loading.as_ref().map(|l| l.name.clone()) }));
+            }
             wrap(app.run("open", json!({"path": path})))
         }
         "app.save" => wrap(app.run(if s("path").is_some() { "saveas" } else { "qsave" }, p.clone())),
+        "app.loading" => ok(json!({ "loading": app.loading.as_ref().map(|l| l.name.clone()), "drawings": app.session.docs.len() })),
         "autosave.status" => ok(crate::autosave::status(app)),
         "autosave.flush" => {
             crate::autosave::flush(app, ctx.input(|i| i.time));

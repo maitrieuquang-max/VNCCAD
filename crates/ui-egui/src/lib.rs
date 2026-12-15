@@ -23,6 +23,7 @@ pub mod icons;
 pub mod inplace;
 pub mod layers;
 pub mod menus;
+pub mod openbg;
 pub mod opts;
 pub mod otrack;
 pub mod palettes;
@@ -185,6 +186,8 @@ pub struct CadApp {
     pub inplace: Option<inplace::InPlace>,
     /// VNCCad: the AI chat panel.
     pub aichat: aichat::AiChat,
+    /// VNCCad: a big drawing being read on a background thread.
+    pub loading: Option<openbg::Loading>,
 }
 
 impl CadApp {
@@ -214,6 +217,7 @@ impl CadApp {
             vd: vdlg::VState::default(),
             inplace: None,
             aichat: aichat::AiChat::default(),
+            loading: None,
         }
     }
 
@@ -359,6 +363,11 @@ impl CadApp {
 
     pub fn open_path(&mut self, path: &str) {
         canvas::reload_images(self);
+        // VNCCad: a big DXF/DWG is read in the background so the window doesn't freeze.
+        if openbg::wanted(self, path) {
+            openbg::start(self, path);
+            return;
+        }
         if let Err(e) = self.run("open", json!({ "path": path })) {
             self.set_status(e);
         } else {
@@ -387,6 +396,7 @@ impl CadApp {
         }
         self.drain_control(ctx);
         aichat::poll(self, ctx);
+        openbg::poll(self, ctx);
         // VNCCad: while a command runs (or a command name is being typed), Space and Enter belong
         // to the command line. A button left with keyboard focus (Tab) would otherwise be
         // "clicked" again by Space/Enter, restarting the tool and throwing away the work in hand.
