@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -290,6 +290,20 @@ VNCCad vẽ lại trắc dọc tại chỗ (một lần Ctrl+Z trở về như c
 - Cảnh báo khi hai đường cong đứng chồng lên nhau hoặc đường cong vượt ra ngoài đầu tuyến.
 
 Muốn đỉnh có cao độ đúng số chẵn, nhập trực tiếp: `TRACTUYEN` và `TRACDOC` nhận tham số `pvi` = [[lý trình, cao độ, R]…] (qua Claude/MCP hoặc script), `DUONGDO` cũng nhận `pvi` thay cho polyline. Kẻ lại đường đỏ mới rồi chạy `DUONGDO` lần nữa để sửa. Mỗi trắc dọc được ghi nhớ trong một nhóm (GROUP) `VNCCAD_TD<n>` lưu cùng file DXF.
+
+## Áp mặt cắt điển hình, khối lượng đào đắp: `APMCN`
+
+Lệnh `APMCN` (gõ tắt `APTK`; menu Draw > Road > Cut & Fill from Typical Section) dùng sau `TRACTUYEN` và `DUONGDO`.
+
+1. Gõ `APMCN`, chọn tim tuyến, chọn các đường đồng mức/điểm cao độ (Enter = cả bản vẽ).
+2. Nhập mặt cắt điển hình: bề rộng mặt đường (mặc định 7 m), lề gia cố mỗi bên (0,5 m), lề đất (0,5 m), mái đắp 1:m (1,5), mái đào 1:m (1,0).
+
+VNCCad lấy cao độ đường đỏ tại từng cọc, áp mặt cắt điển hình (dốc ngang, kết cấu áo đường như `MCNDH`), vẽ lại toàn bộ trắc ngang tại chỗ (một lần Ctrl+Z trở về như cũ):
+- **Đường thiết kế** (lớp `TRAC_NGANG_TK`), đáy áo đường (`MEP_DUONG`), mái đắp tới chân mái, nền đào có rãnh dọc 1:1 rồi mái đào tới mặt đất.
+- **Bảng dưới trắc ngang** 3 hàng: Cao độ thiết kế, Cao độ tự nhiên, Khoảng cách; tiêu đề ghi F đào, F đắp (m²) tính tới đáy áo đường.
+- **Bảng khối lượng** đào đắp theo diện tích trung bình giữa hai cọc, đặt dưới các trắc ngang, có dòng tổng.
+
+Khối lượng chưa trừ bóc hữu cơ, vét bùn, đánh cấp, chưa tính khuôn đường riêng và hệ số đầm nén; cọc mà mái taluy chưa chạm đất trong bề rộng trắc ngang được báo trong cảnh báo (tăng `width`). Tham số qua Claude/MCP hoặc script: `alignment` / `alignmentLayer`, `terrain` / `terrainLayers`, `profile`, `carriageway`, `shoulder`, `verge`, `fillSlope`, `cutSlope`, `crossfall`, `vergeSlope`, `layers`, `ditch` ({depth, bottom}), `width`, `xscale`, `columns`, `sectionsOrigin`.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

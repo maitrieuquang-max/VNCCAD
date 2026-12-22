@@ -81,7 +81,7 @@ fn flow_tractuyen(s: &mut Session, a: &[Ans]) -> Result<Value> {
 // --- alignment -----------------------------------------------------------------------------------
 
 /// The centre line as a dense polyline, with the circular curves on it as (from, to) distances.
-struct Alignment {
+pub(crate) struct Alignment {
     pts: Vec<Vec2>,
     /// Cumulative distance at each point.
     dist: Vec<f64>,
@@ -89,7 +89,7 @@ struct Alignment {
 }
 
 impl Alignment {
-    fn length(&self) -> f64 {
+    pub(crate) fn length(&self) -> f64 {
         self.dist.last().copied().unwrap_or(0.0)
     }
 
@@ -167,7 +167,7 @@ impl Alignment {
     }
 
     /// Point and unit tangent at distance `s`.
-    fn at(&self, s: f64) -> Option<(Vec2, Vec2)> {
+    pub(crate) fn at(&self, s: f64) -> Option<(Vec2, Vec2)> {
         let s = s.clamp(0.0, self.length());
         let i = self.dist.partition_point(|d| *d < s).max(1).min(self.pts.len().saturating_sub(1));
         let (a, b) = (*self.pts.get(i - 1)?, *self.pts.get(i)?);
@@ -193,7 +193,7 @@ impl Alignment {
 // --- terrain -------------------------------------------------------------------------------------
 
 #[derive(Default)]
-struct TerrainStats {
+pub(crate) struct TerrainStats {
     contours: usize,
     points: usize,
     texts: usize,
@@ -423,6 +423,42 @@ fn name_stakes(v: &mut [Sk]) {
     }
 }
 
+// --- cross-section ground --------------------------------------------------------------------------
+
+/// The ground across the centre line at distance `s`: (offset, level), left negative, simplified
+/// to 2 cm, with a point on the centre line. `None` when the centre is off the surface.
+pub(crate) fn section_ground(tin: &Tin, al: &Alignment, s: f64, left: f64, right: f64, z_centre: f64) -> Option<Vec<(f64, f64)>> {
+    let (c, dir) = al.at(s)?;
+    let nl = dir.perp();
+    let rs = tin.profile(&[c + nl * left, c - nl * right]);
+    let run = rs.iter().find(|r| profile_level(r, left).is_some())?;
+    let mut g: Vec<(f64, f64)> = simplify_profile(run, 0.02).into_iter().map(|(d, z)| (d - left, z)).collect();
+    if !g.iter().any(|q| q.0.abs() < 1e-6) {
+        g.push((0.0, profile_level(run, left).unwrap_or(z_centre)));
+        g.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
+    Some(g)
+}
+
+/// Keep a cross-section band readable: drop points closer than `min_dx`, keeping the ends and
+/// the centre line.
+pub(crate) fn thin_band(g: Vec<(f64, f64)>, min_dx: f64) -> Vec<(f64, f64)> {
+    let (first, last) = (g.first().map_or(0.0, |q| q.0), g.last().map_or(0.0, |q| q.0));
+    let mut kept: Vec<(f64, f64)> = Vec::with_capacity(g.len());
+    for q in g {
+        let fixed = q.0.abs() < 1e-6 || (q.0 - first).abs() < 1e-9 || (q.0 - last).abs() < 1e-9;
+        match kept.last() {
+            Some(l) if !fixed && q.0 - l.0 < min_dx => {}
+            Some(l) if fixed && q.0 - l.0 < min_dx && l.0.abs() > 1e-6 && (l.0 - first).abs() > 1e-9 => {
+                kept.pop();
+                kept.push(q);
+            }
+            _ => kept.push(q),
+        }
+    }
+    kept
+}
+
 // --- the command ---------------------------------------------------------------------------------
 
 fn handles_in(p: &Value, key: &str) -> Option<Vec<Handle>> {
@@ -431,7 +467,17 @@ fn handles_in(p: &Value, key: &str) -> Option<Vec<Handle>> {
         .map(|a| a.iter().filter_map(|v| v.as_str().and_then(Handle::parse_hex).or_else(|| v.as_u64().map(Handle))).collect())
 }
 
-fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
+/// The centre line and the ground surface a road command works on.
+pub(crate) struct Ground {
+    pub(crate) al: Alignment,
+    pub(crate) tin: Tin,
+    pub(crate) stats: TerrainStats,
+    pub(crate) ext: Bounds2,
+}
+
+/// Resolve the centre line (`alignment`, `alignmentLayer` or the selection) and build the
+/// surface from the terrain objects (`terrain`, `terrainLayers` or the whole space).
+pub(crate) fn prepare(s: &Session, p: &Value, cmd: &'static str) -> Result<Ground> {
     let by_layer = || -> Option<Handle> {
         // The longest curve on `alignmentLayer`.
         let layer = str_param(p, "alignmentLayer")?;
@@ -449,20 +495,8 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
         .and_then(|v| v.as_str().and_then(Handle::parse_hex).or_else(|| v.as_u64().map(Handle)))
         .or_else(by_layer)
         .or_else(|| s.selection().first().copied())
-        .ok_or_else(|| bad(CMD, "cần `alignment`: tim tuyến (polyline, line hoặc cung) vẽ trên bình đồ, hoặc `alignmentLayer`"))?;
+        .ok_or_else(|| bad(cmd, "cần `alignment`: tim tuyến (polyline, line hoặc cung) vẽ trên bình đồ, hoặc `alignmentLayer`"))?;
     let reverse = bool_or(p, "reverse", false);
-    let interval = f64_or(p, "interval", 20.0).clamp(0.0, 10_000.0);
-    let width = f64_or(p, "width", 20.0).clamp(0.5, 5_000.0);
-    let left = f64_or(p, "left", width).clamp(0.0, 5_000.0);
-    let right = f64_or(p, "right", width).clamp(0.0, 5_000.0);
-    let c0 = f64_or(p, "startChainage", 0.0).clamp(-1e7, 1e7);
-    let hscale = f64_or(p, "hscale", 1000.0).clamp(1.0, 100_000.0);
-    let vscale = f64_or(p, "vscale", 100.0).clamp(1.0, 100_000.0);
-    let xscale = f64_or(p, "xscale", 200.0).clamp(1.0, 100_000.0);
-    let plan_scale = f64_or(p, "planScale", 1000.0).clamp(1.0, 100_000.0);
-    let terrain_tol = f64_or(p, "terrainTol", 0.25).clamp(0.01, 100.0);
-    let want_profile = bool_or(p, "profile", true);
-    let want_sections = bool_or(p, "sections", true);
     let text_mode = match p.get("textElevations") {
         Some(Value::Bool(true)) => "true".to_string(),
         Some(Value::Bool(false)) => "false".to_string(),
@@ -474,17 +508,22 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
     let (al, terrain, ext) = {
         let space = s.space();
         let d = s.doc()?;
-        let e = d.entity(align_h).ok_or_else(|| bad(CMD, "không tìm thấy tim tuyến đã chọn"))?;
-        let al = Alignment::from_entity(e, reverse).ok_or_else(|| bad(CMD, "tim tuyến phải là polyline, line, cung hoặc 3D polyline dài hơn 0"))?;
+        let e = d.entity(align_h).ok_or_else(|| bad(cmd, "không tìm thấy tim tuyến đã chọn"))?;
+        let al = Alignment::from_entity(e, reverse).ok_or_else(|| bad(cmd, "tim tuyến phải là polyline, line, cung hoặc 3D polyline dài hơn 0"))?;
         let layers: Option<Vec<String>> =
             p.get("terrainLayers").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase).collect());
+        // What VNCCad drew itself (profiles, sections, stake marks) is never terrain.
+        let ours: std::collections::HashSet<Handle> =
+            d.groups.iter().filter(|g| g.name.to_ascii_uppercase().starts_with("VNCCAD_T")).flat_map(|g| g.members.iter().copied()).collect();
+        let own =
+            |e: &Entity| ours.contains(&e.handle) || ["COC", "COC_TEN", "TUYEN_TRAC_NGANG"].iter().any(|l| e.common.layer.eq_ignore_ascii_case(l));
         let ents: Vec<&Entity> = match handles_in(p, "terrain").filter(|v| !v.is_empty()) {
-            Some(hs) => hs.iter().filter(|h| **h != align_h).filter_map(|h| d.entity(*h).map(|a| a.as_ref())).collect(),
+            Some(hs) => hs.iter().filter(|h| **h != align_h).filter_map(|h| d.entity(*h).map(|a| a.as_ref())).filter(|e| !own(e)).collect(),
             None => d
                 .space(&space)
                 .map(|st| {
                     st.iter()
-                        .filter(|e| e.handle != align_h && d.is_visible(e))
+                        .filter(|e| e.handle != align_h && d.is_visible(e) && !own(e))
                         .filter(|e| layers.as_ref().is_none_or(|ls| ls.contains(&e.common.layer.to_ascii_uppercase())))
                         .map(|a| a.as_ref())
                         .collect()
@@ -510,7 +549,24 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
             "không có cao độ: chọn đường đồng mức có cao độ (Elevation/Z khác 0), điểm hoặc block có Z, hoặc chữ số cao độ (textElevations: true)",
         ));
     }
-    let tin = Tin::build(&pts, MAX_POINTS).map_err(|e| bad(CMD, e.to_string()))?;
+    let tin = Tin::build(&pts, MAX_POINTS).map_err(|e| bad(cmd, e.to_string()))?;
+    Ok(Ground { al, tin, stats, ext })
+}
+
+fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
+    let interval = f64_or(p, "interval", 20.0).clamp(0.0, 10_000.0);
+    let width = f64_or(p, "width", 20.0).clamp(0.5, 5_000.0);
+    let left = f64_or(p, "left", width).clamp(0.0, 5_000.0);
+    let right = f64_or(p, "right", width).clamp(0.0, 5_000.0);
+    let c0 = f64_or(p, "startChainage", 0.0).clamp(-1e7, 1e7);
+    let hscale = f64_or(p, "hscale", 1000.0).clamp(1.0, 100_000.0);
+    let vscale = f64_or(p, "vscale", 100.0).clamp(1.0, 100_000.0);
+    let xscale = f64_or(p, "xscale", 200.0).clamp(1.0, 100_000.0);
+    let plan_scale = f64_or(p, "planScale", 1000.0).clamp(1.0, 100_000.0);
+    let terrain_tol = f64_or(p, "terrainTol", 0.25).clamp(0.01, 100.0);
+    let want_profile = bool_or(p, "profile", true);
+    let want_sections = bool_or(p, "sections", true);
+    let Ground { al, tin, stats, ext } = prepare(s, p, CMD)?;
     let mut warnings: Vec<String> = Vec::new();
 
     // Stakes along the line, with ground levels from the surface.
@@ -562,37 +618,13 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
     if want_sections {
         let min_dx = (3.5 * kx).max(0.05);
         for (k, z0) in &stakes {
-            let Some((c, dir)) = al.at(k.s) else { continue };
-            let nl = dir.perp();
-            let a = c + nl * left;
-            let b = c - nl * right;
-            let rs = tin.profile(&[a, b]);
-            let Some(run) = rs.iter().find(|r| profile_level(r, left).is_some()) else {
+            let Some(g) = section_ground(&tin, &al, k.s, left, right, *z0) else {
                 warnings.push(format!("cọc {}: tim nằm ngoài vùng có cao độ, bỏ trắc ngang", k.name));
                 continue;
             };
-            let mut g: Vec<(f64, f64)> = simplify_profile(run, 0.02).into_iter().map(|(d, z)| (d - left, z)).collect();
-            if !g.iter().any(|q| q.0.abs() < 1e-6) {
-                g.push((0.0, *z0));
-                g.sort_by(|x, y| x.0.total_cmp(&y.0));
-            }
-            // Keep the band readable: drop points closer than ~3.5 mm, keeping the ends and the
-            // centre line.
-            let (first, last) = (g.first().map_or(0.0, |q| q.0), g.last().map_or(0.0, |q| q.0));
-            let mut kept: Vec<(f64, f64)> = Vec::with_capacity(g.len());
-            for q in g {
-                let fixed = q.0.abs() < 1e-6 || (q.0 - first).abs() < 1e-9 || (q.0 - last).abs() < 1e-9;
-                match kept.last() {
-                    Some(l) if !fixed && q.0 - l.0 < min_dx => {}
-                    Some(l) if fixed && q.0 - l.0 < min_dx && l.0.abs() > 1e-6 && (l.0 - first).abs() > 1e-9 => {
-                        kept.pop();
-                        kept.push(q);
-                    }
-                    _ => kept.push(q),
-                }
-            }
+            let kept = thin_band(g, min_dx);
             if kept.len() >= 2 {
-                sections.push(Section { name: k.name.clone(), ch: c0 + k.s, ground: kept, design: Vec::new() });
+                sections.push(Section { name: k.name.clone(), ch: c0 + k.s, ground: kept, ..Section::default() });
             }
         }
     }
@@ -611,6 +643,7 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
 
     let mut g = Gen::default();
     let mut profile_entities = 0;
+    let mut profile_name = String::new();
     let mut out_bounds = Bounds2::EMPTY;
     let mut profile_info = Value::Null;
     let mut below = prof_origin.y;
@@ -630,7 +663,8 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
         let r = draw_profile(&mut pg, s, &st, &pp);
         let hs = pg.commit_handles(s)?;
         profile_entities = hs.len();
-        let profile_group = json!(super::duongdo::register_profile(s, hs, &r)?);
+        profile_name = super::duongdo::register_profile(s, hs, &r)?;
+        let profile_group = json!(profile_name);
         let profile_design = json!({ "designLevels": r["designLevels"], "curves": r["curves"], "warnings": r["warnings"] });
         if let Some(b) = r.get("bounds").and_then(Value::as_array) {
             for q in b {
@@ -660,7 +694,11 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
         let so = point_param(p, "sectionsOrigin").unwrap_or_else(|| Vec2::new(prof_origin.x - label_w, below - margin - (dz + 2.0 + 20.0 * kx)));
         let cols = p.get("columns").and_then(Value::as_u64).unwrap_or(4).clamp(1, 50);
         let sp = json!({ "scale": xscale, "columns": cols, "origin": [so.x, so.y] });
-        let (_, layout) = draw_sections(&mut g, s, &sections, &sp);
+        let mut sg = Gen::default();
+        let (_, layout) = draw_sections(&mut sg, s, &sections, &sp);
+        let hs = sg.commit_handles(s)?;
+        profile_entities += hs.len();
+        super::daodap::register_sections(s, hs, so, xscale, cols, &profile_name);
         out_bounds = out_bounds.union(&layout.bounds);
         sections_info = json!({ "origin": [so.x, so.y], "count": sections.len(), "scale": xscale });
     }
@@ -732,7 +770,7 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use cadcraft_doc::{Common, LwPolyline, Point, Space, Text};
     use cadcraft_geom::PolyVertex;

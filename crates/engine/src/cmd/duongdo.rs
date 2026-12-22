@@ -259,7 +259,7 @@ pub(crate) fn register_profile(s: &mut Session, handles: Vec<Handle>, r: &Value)
     Ok(name)
 }
 
-fn parse_info(g: &Group) -> Option<ProfileInfo> {
+pub(crate) fn parse_info(g: &Group) -> Option<ProfileInfo> {
     let mut it = g.description.splitn(8, ';');
     if it.next()? != TAG {
         return None;
@@ -271,7 +271,7 @@ fn parse_info(g: &Group) -> Option<ProfileInfo> {
 }
 
 /// Stakes of a recorded profile, read back from its ground line and stake names.
-fn stakes_of(s: &Session, info: &ProfileInfo, members: &[Handle]) -> Result<Vec<Stake>> {
+pub(crate) fn stakes_of(s: &Session, info: &ProfileInfo, members: &[Handle]) -> Result<Vec<Stake>> {
     let d = s.doc()?;
     let k = info.hscale / 1000.0;
     let ex = info.hscale / info.vscale;
@@ -310,7 +310,27 @@ fn stakes_of(s: &Session, info: &ProfileInfo, members: &[Handle]) -> Result<Vec<
         .collect())
 }
 
-fn group_bounds(s: &Session, g: &Group) -> Bounds2 {
+/// The design line of a recorded profile as (chainage, level), from its red polyline.
+pub(crate) fn design_of(s: &Session, info: &ProfileInfo, members: &[Handle]) -> Vec<(f64, f64)> {
+    let Ok(d) = s.doc() else { return Vec::new() };
+    let ex = info.hscale / info.vscale;
+    let best = members
+        .iter()
+        .filter_map(|h| d.entity(*h))
+        .filter(|e| e.common.layer.eq_ignore_ascii_case("TRAC_DOC_TK"))
+        .filter_map(|e| if let EntityKind::LwPolyline(p) = &e.kind { Some(p.vertices.iter().map(|v| v.p).collect::<Vec<_>>()) } else { None })
+        .max_by_key(Vec::len)
+        .unwrap_or_default();
+    let mut v: Vec<(f64, f64)> = best
+        .iter()
+        .map(|q| (info.ch0 + (q.x - info.origin.x), info.datum + (q.y - info.origin.y) / ex))
+        .filter(|q| q.0.is_finite() && q.1.is_finite())
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if v.len() >= 2 { v } else { Vec::new() }
+}
+
+pub(crate) fn group_bounds(s: &Session, g: &Group) -> Bounds2 {
     let Ok(d) = s.doc() else { return Bounds2::EMPTY };
     let mut b = Bounds2::EMPTY;
     for h in g.members.iter().take(200_000) {

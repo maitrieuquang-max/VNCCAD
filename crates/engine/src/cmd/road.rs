@@ -523,6 +523,11 @@ pub(crate) struct Section {
     pub(crate) ch: f64,
     pub(crate) ground: Vec<(f64, f64)>,
     pub(crate) design: Vec<(f64, f64)>,
+    /// Bottom of the pavement (đáy kết cấu áo đường), drawn under the surface when given.
+    pub(crate) subgrade: Vec<(f64, f64)>,
+    /// Cut and fill areas worked out by the caller (against the subgrade), instead of between
+    /// the ground and the design surface.
+    pub(crate) areas: Option<(f64, f64)>,
 }
 
 fn pairs(cells: &[String]) -> Vec<(f64, f64)> {
@@ -572,6 +577,7 @@ fn sections_from_json(v: &Value) -> Vec<Section> {
                     ch: s.get("chainage").and_then(|c| c.as_f64().or_else(|| c.as_str().and_then(chainage))).unwrap_or(0.0),
                     ground: pts(s.get("ground")),
                     design: pts(s.get("design")),
+                    ..Section::default()
                 })
                 .collect()
         })
@@ -698,32 +704,56 @@ pub(crate) fn draw_sections(g: &mut Gen, s: &Session, secs: &[Section], p: &Valu
         let lmax = sec.ground.last().map_or(0.0, |q| q.0).max(sec.design.last().map_or(0.0, |q| q.0));
         // Datum line, band with its label column, and labels.
         let lab = cx + lmin - 30.0 * k;
-        for j in 0..=2 {
+        // Band rows: design levels (when there is a design line), ground levels, offsets.
+        let has_design = !sec.design.is_empty();
+        let nrows: u32 = if has_design { 3 } else { 2 };
+        let row_tn = if has_design { 1.0 } else { 0.0 };
+        let band_bottom = base_y - row_h * f64::from(nrows);
+        for j in 0..=nrows {
             let y = base_y - row_h * f64::from(j);
             g.line("BANG_SO_LIEU", Vec2::new(lab, y), Vec2::new(cx + lmax, y));
         }
         for x in [lab, cx + lmin, cx + lmax] {
-            g.line("BANG_SO_LIEU", Vec2::new(x, base_y), Vec2::new(x, base_y - row_h * 2.0));
+            g.line("BANG_SO_LIEU", Vec2::new(x, base_y), Vec2::new(x, band_bottom));
         }
-        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 0.5), th, "Cao độ TN (m)", 0.0, HAlign::Left, VAlign::Middle);
-        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 1.5), th, "Khoảng cách (m)", 0.0, HAlign::Left, VAlign::Middle);
+        if has_design {
+            g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 0.5), th, "Cao độ TK (m)", 0.0, HAlign::Left, VAlign::Middle);
+        }
+        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * (row_tn + 0.5)), th, "Cao độ TN (m)", 0.0, HAlign::Left, VAlign::Middle);
+        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * (row_tn + 1.5)), th, "Khoảng cách (m)", 0.0, HAlign::Left, VAlign::Middle);
         g.text("CHU", Vec2::new(cx + lmin, base_y + 1.0 * k), th, &format!("MSS {datum:.2}"), 0.0, HAlign::Left, VAlign::Bottom);
         for q in &sec.ground {
             let at = pt(q);
-            g.line("COC", Vec2::new(at.x, base_y - row_h * 2.0), Vec2::new(at.x, base_y));
+            g.line("COC", Vec2::new(at.x, band_bottom), Vec2::new(at.x, base_y - row_h * row_tn));
+            g.line("COC", Vec2::new(at.x, base_y), Vec2::new(at.x, at.y));
             // Values read upwards just left of the stake line, as in the profile's band.
             let tx = at.x - th * 0.6;
-            g.text("CHU", Vec2::new(tx, base_y - row_h * 0.5), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
-            g.text("CHU", Vec2::new(tx, base_y - row_h * 1.5), th * 0.9, &format!("{:.1}", q.0), 90.0, HAlign::Center, VAlign::Middle);
+            g.text("CHU", Vec2::new(tx, base_y - row_h * (row_tn + 0.5)), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
+            g.text("CHU", Vec2::new(tx, base_y - row_h * (row_tn + 1.5)), th * 0.9, &format!("{:.1}", q.0), 90.0, HAlign::Center, VAlign::Middle);
+        }
+        if has_design {
+            // Design levels at the template's break points, skipping ones too close to read.
+            let mut last_x = f64::MIN;
+            for q in &sec.design {
+                let at = pt(q);
+                if at.x - last_x < th * 2.2 && q.0.abs() > 1e-6 {
+                    continue;
+                }
+                last_x = at.x;
+                g.line("TRAC_NGANG_TK", Vec2::new(at.x, base_y - row_h), Vec2::new(at.x, base_y));
+                g.text("CHU", Vec2::new(at.x - th * 0.6, base_y - row_h * 0.5), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
+            }
         }
         // Centre line, ground, design.
         let top = sec.ground.iter().chain(&sec.design).map(|q| q.1).fold(f64::MIN, f64::max);
-        g.line("TIM_TUYEN", Vec2::new(cx, base_y - row_h * 2.0), Vec2::new(cx, base_y + (top - datum) + 6.0 * k));
+        g.line("TIM_TUYEN", Vec2::new(cx, band_bottom), Vec2::new(cx, base_y + (top - datum) + 6.0 * k));
         let gpts: Vec<Vec2> = sec.ground.iter().map(pt).collect();
         g.pline("TRAC_NGANG_TN", &gpts, false);
         let dpts: Vec<Vec2> = sec.design.iter().map(pt).collect();
         g.pline("TRAC_NGANG_TK", &dpts, false);
-        let (cut, fill) = cut_fill(&sec.ground, &sec.design);
+        let spts: Vec<Vec2> = sec.subgrade.iter().map(pt).collect();
+        g.pline("MEP_DUONG", &spts, false);
+        let (cut, fill) = sec.areas.unwrap_or_else(|| cut_fill(&sec.ground, &sec.design));
         let title_y = base_y + (top - datum) + 10.0 * k;
         g.text(
             "CHU",
@@ -737,7 +767,7 @@ pub(crate) fn draw_sections(g: &mut Gen, s: &Session, secs: &[Section], p: &Valu
         if !sec.design.is_empty() {
             g.text("CHU", Vec2::new(cx, title_y), th, &format!("F đào = {cut:.2} m²   F đắp = {fill:.2} m²"), 0.0, HAlign::Center, VAlign::Bottom);
         }
-        bounds.add(Vec2::new(lab, base_y - row_h * 2.0));
+        bounds.add(Vec2::new(lab, band_bottom));
         bounds.add(Vec2::new(cx + lmax, title_y + lh * 2.6));
         results.push(json!({ "name": sec.name, "chainage": sec.ch, "cut": cut, "fill": fill }));
     }
@@ -748,7 +778,7 @@ pub(crate) fn draw_sections(g: &mut Gen, s: &Session, secs: &[Section], p: &Valu
 
 // --- quantity table ----------------------------------------------------------------------------
 
-fn quantity_table(s: &mut Session, rows: &[Vec<String>], at: Vec2, scale: f64) -> Result<Value> {
+pub(crate) fn quantity_table(s: &mut Session, rows: &[Vec<String>], at: Vec2, scale: f64) -> Result<Value> {
     let mut data: Vec<(String, f64, f64, f64)> =
         rows.iter().filter_map(|r| Some((r.first()?.clone(), chainage(r.get(1)?)?, num(r.get(2)?)?, num(r.get(3)?)?))).collect();
     data.sort_by(|a, b| a.1.total_cmp(&b.1));

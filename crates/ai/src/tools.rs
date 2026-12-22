@@ -53,6 +53,7 @@ const GENERATORS: &[(&str, &str)] = &[
     ("tracdoc", "Vẽ trắc dọc"),
     ("tractuyen", "Vẽ trắc dọc, trắc ngang theo tuyến trên bình đồ"),
     ("duongdo", "Vẽ đường đỏ thiết kế trên trắc dọc"),
+    ("apmcn", "Áp mặt cắt điển hình lên trắc ngang, tính khối lượng đào đắp"),
 ];
 
 /// Commands an AI may never run from the chat: files, printing, scripts, LISP, the window.
@@ -248,6 +249,21 @@ fn generator_defs() -> Vec<ToolDef> {
                 "rConvex": num("Bán kính cong đứng lồi mặc định (m), 4000"),
                 "rConcave": num("Bán kính cong đứng lõm mặc định (m), 1500")
             }, "required": ["pvi"]}),
+        },
+        ToolDef {
+            name: "apmcn",
+            description: "Sau tractuyen và duongdo: áp mặt cắt ngang điển hình (mặt đường, lề, mái taluy, rãnh đào) lên trắc ngang tại từng cọc theo cao độ đường đỏ, vẽ lại trắc ngang có đường thiết kế, diện tích đào/đắp và bảng khối lượng (diện tích trung bình). Đơn vị: m.",
+            schema: json!({"type": "object", "properties": {
+                "alignment": text("Handle của tim tuyến (như khi chạy tractuyen)"),
+                "terrain": {"type": "array", "items": {"type": "string"}, "description": "Handle các đường đồng mức, điểm cao độ; bỏ trống = cả bản vẽ"},
+                "profile": text("Tên nhóm trắc dọc VNCCAD_TD<n> có đường đỏ; bỏ trống = trắc dọc vẽ sau cùng"),
+                "carriageway": num("Bề rộng mặt đường xe chạy (m), mặc định 7"),
+                "shoulder": num("Lề gia cố mỗi bên (m), mặc định 0.5"),
+                "verge": num("Lề đất mỗi bên (m), mặc định 0.5"),
+                "fillSlope": num("Mái đắp 1:m, mặc định 1.5"),
+                "cutSlope": num("Mái đào 1:m, mặc định 1"),
+                "width": num("Bề rộng lấy mặt đất mỗi bên tim (m), mặc định 40")
+            }, "required": ["alignment"]}),
         },
         ToolDef {
             name: "tractuyen",
