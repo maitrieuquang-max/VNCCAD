@@ -51,6 +51,9 @@ const GENERATORS: &[(&str, &str)] = &[
     ("thepbe", "Vẽ cốt thép bệ cọc"),
     ("bangthep", "Lập bảng thống kê thép"),
     ("tracdoc", "Vẽ trắc dọc"),
+    ("tractuyen", "Vẽ trắc dọc, trắc ngang theo tuyến trên bình đồ"),
+    ("duongdo", "Vẽ đường đỏ thiết kế trên trắc dọc"),
+    ("apmcn", "Áp mặt cắt điển hình lên trắc ngang, tính khối lượng đào đắp"),
 ];
 
 /// Commands an AI may never run from the chat: files, printing, scripts, LISP, the window.
@@ -233,10 +236,57 @@ fn generator_defs() -> Vec<ToolDef> {
                 "vscale": int("Tỷ lệ đứng 1:n, mặc định 100"),
                 "origin": point("Góc dưới trái [x, y]"),
                 "datum": num("Cao độ so sánh (m)"),
-                "title": text("Tên bản vẽ")
+                "title": text("Tên bản vẽ"),
+                "pvi": pvi_schema()
             })),
         },
+        ToolDef {
+            name: "duongdo",
+            description: "Vẽ lại trắc dọc đã có (vẽ bằng tracdoc hoặc tractuyen) với đường đỏ thiết kế: đỉnh đổi dốc, đường cong đứng (R, T, P), cao độ thiết kế, đào đắp tại cọc, độ dốc dọc. Đơn vị: m.",
+            schema: json!({"type": "object", "properties": {
+                "pvi": pvi_schema(),
+                "profile": text("Tên nhóm trắc dọc VNCCAD_TD<n>; bỏ trống = trắc dọc vẽ sau cùng"),
+                "rConvex": num("Bán kính cong đứng lồi mặc định (m), 4000"),
+                "rConcave": num("Bán kính cong đứng lõm mặc định (m), 1500")
+            }, "required": ["pvi"]}),
+        },
+        ToolDef {
+            name: "apmcn",
+            description: "Sau tractuyen và duongdo: áp mặt cắt ngang điển hình (mặt đường, lề, mái taluy, rãnh đào) lên trắc ngang tại từng cọc theo cao độ đường đỏ, vẽ lại trắc ngang có đường thiết kế, diện tích đào/đắp và bảng khối lượng (diện tích trung bình). Đơn vị: m.",
+            schema: json!({"type": "object", "properties": {
+                "alignment": text("Handle của tim tuyến (như khi chạy tractuyen)"),
+                "terrain": {"type": "array", "items": {"type": "string"}, "description": "Handle các đường đồng mức, điểm cao độ; bỏ trống = cả bản vẽ"},
+                "profile": text("Tên nhóm trắc dọc VNCCAD_TD<n> có đường đỏ; bỏ trống = trắc dọc vẽ sau cùng"),
+                "carriageway": num("Bề rộng mặt đường xe chạy (m), mặc định 7"),
+                "shoulder": num("Lề gia cố mỗi bên (m), mặc định 0.5"),
+                "verge": num("Lề đất mỗi bên (m), mặc định 0.5"),
+                "fillSlope": num("Mái đắp 1:m, mặc định 1.5"),
+                "cutSlope": num("Mái đào 1:m, mặc định 1"),
+                "width": num("Bề rộng lấy mặt đất mỗi bên tim (m), mặc định 40")
+            }, "required": ["alignment"]}),
+        },
+        ToolDef {
+            name: "tractuyen",
+            description: "Từ bình đồ có đường đồng mức (có cao độ) hoặc điểm/chữ cao độ và tim tuyến đã kẻ, dựng mặt địa hình, rải cọc (Km, H, cọc chi tiết, TĐ/P/TC, cọc địa hình), vẽ trắc dọc tự nhiên và trắc ngang tại từng cọc. Đơn vị: m. Tìm handle tim tuyến bằng query_entities (thường ở lớp TIM_TUYEN).",
+            schema: json!({"type": "object", "properties": {
+                "alignment": text("Handle của tim tuyến (polyline, line, cung)"),
+                "terrain": {"type": "array", "items": {"type": "string"}, "description": "Handle các đường đồng mức, điểm cao độ; bỏ trống = cả bản vẽ"},
+                "interval": num("Khoảng cách cọc chi tiết (m), mặc định 20"),
+                "width": num("Bề rộng trắc ngang mỗi bên tim (m), mặc định 20"),
+                "startChainage": num("Lý trình điểm đầu (m), mặc định 0"),
+                "hscale": int("Tỷ lệ ngang trắc dọc 1:n, mặc định 1000"),
+                "vscale": int("Tỷ lệ đứng trắc dọc 1:n, mặc định 100"),
+                "xscale": int("Tỷ lệ trắc ngang 1:n, mặc định 200"),
+                "columns": int("Số cột trắc ngang, mặc định 4"),
+                "pvi": pvi_schema()
+            }, "required": ["alignment"]}),
+        },
     ]
+}
+
+/// Grade points of a profile design line.
+fn pvi_schema() -> Value {
+    json!({"type": "array", "description": "Đường đỏ: các đỉnh đổi dốc [lý trình (m), cao độ thiết kế (m), bán kính cong đứng R (m, tùy chọn)], theo thứ tự lý trình", "items": {"type": "array", "items": {"type": "number"}}})
 }
 
 fn common_defs() -> Vec<ToolDef> {
@@ -378,7 +428,7 @@ pub fn system_prompt(compact: bool) -> String {
     let mut s = String::from(
         "Bạn là trợ lý vẽ kỹ thuật trong VNCCad, phần mềm CAD của kỹ sư cầu đường Việt Nam. \
 Luôn trả lời bằng tiếng Việt, ngắn gọn, đúng thuật ngữ ngành.\n\
-- Khi người dùng muốn vẽ mặt cắt ngang, bố trí chung cầu, cốt thép dầm, cốt thép bệ, bảng thống kê thép hay trắc dọc, hãy gọi đúng công cụ sinh bản vẽ (mcndh, vncau, thepdam, thepbe, bangthep, tracdoc) thay vì vẽ từng nét.\n\
+- Khi người dùng muốn vẽ mặt cắt ngang, bố trí chung cầu, cốt thép dầm, cốt thép bệ, bảng thống kê thép hay trắc dọc, hãy gọi đúng công cụ sinh bản vẽ (mcndh, vncau, thepdam, thepbe, bangthep, tracdoc; trắc dọc/trắc ngang từ bình đồ có tim tuyến: tractuyen) thay vì vẽ từng nét.\n\
 - Chỉ điền tham số người dùng nói hoặc suy ra chắc chắn; phần còn lại để mặc định. Sau khi vẽ, nói rõ đã vẽ gì, các giả thiết đã dùng và số liệu công cụ trả về (diện tích, khối lượng thép…). Không bịa kết quả.\n\
 - Đơn vị: đường và cầu tính bằng mét; cốt thép tính bằng milimét.\n\
 - Nếu bản vẽ đã có đối tượng, gọi drawing_info trước rồi đặt origin của bản vẽ mới sang phải phạm vi cũ để không chồng lên nhau.\n\

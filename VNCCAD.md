@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL` | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -254,6 +254,56 @@ trunk serve                  # chạy thử tại http://127.0.0.1:8771
 - **OPTIONS (`OP`):** hộp thoại Tùy chọn — Hiển thị (cỡ con trỏ, độ dày nét, thanh công cụ/trạng thái, thẻ bản vẽ, ViewCube, biểu tượng UCS, số dòng lịch sử), Mở & Lưu (chu kỳ tự lưu, phiên bản DWG khi lưu), Vẽ (ô bắt điểm, OTRACK, nhập động, góc cực, mở DSETTINGS), Chọn (PICKBOX, cỡ grip, PICKFIRST, PICKADD, QPMODE), Người dùng (ALIASEDIT, UNITS). OK/Áp dụng/Mặc định; được lưu lại cho lần mở sau.
 - **Properties:** Hatch có **Area** (trừ đảo bên trong) và **Perimeter**; Polyline hở cũng có Area (tính như khép kín, giống AutoCAD).
 - **Tool Sets (bảng công cụ bên trái):** thêm nhóm **Layers** (LA, đặt layer hiện hành theo đối tượng, Match, Previous, Off/On, Isolate/Unisolate, Freeze/Thaw, Lock/Unlock, chuyển sang layer hiện hành), mở rộng **Dimension** (Jogged, Dim Break, Adjust Space, dời chữ kích thước, Center Mark, DIMSTYLE, MLEADERSTYLE, STYLE) và nhóm **Utilities** (DI, AA, LI, Measure, PURGE, OPTIONS).
+
+## Trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ: `TRACTUYEN`
+
+Lệnh `TRACTUYEN` (gõ tắt `CATTUYEN`, `TDTN`; menu Draw > Road > Profile & Sections from Plan) vẽ trắc dọc tự nhiên và trắc ngang tại từng cọc từ bình đồ cao độ, theo tim tuyến anh kẻ trên bình đồ.
+
+1. Kẻ tim tuyến bằng `PLINE` (đoạn thẳng và cung tròn đều được; lý trình tăng từ đỉnh đầu). Line, cung, 3D polyline, spline cũng dùng được.
+2. Gõ `TRACTUYEN`, chọn tim tuyến, chọn đường đồng mức và điểm cao độ (gõ `ALL` để lấy cả bản vẽ), nhập khoảng cách cọc chi tiết, bề rộng trắc ngang mỗi bên, rồi chỉ điểm đặt trắc dọc hoặc Enter để tự đặt dưới bản vẽ.
+
+| Nguồn cao độ được nhận | Ghi chú |
+|---|---|
+| Đường đồng mức là polyline có Elevation khác 0, 3D polyline, line có Z | Polyline có cung được chia nhỏ; đoạn dài được chèn thêm điểm |
+| Point, block có Z; block có thuộc tính cao độ (tag `Z`, `H`, `ELEV…`, `CAO…`, `CD`) | |
+| Chữ số cao độ (TEXT/MTEXT như `12,35`, `+12.35`) | Mặc định chỉ dùng khi các đối tượng không có Z. Điểm cao độ lấy ở POINT/block gần chữ nhất (trong 3 lần chiều cao chữ), không có thì lấy ở chân chữ |
+
+Kết quả (một lần Ctrl+Z bỏ hết):
+- **Mặt địa hình (TIN)** tam giác Delaunay từ các điểm trên; cao độ trên tuyến lấy đúng theo các cạnh tam giác cắt qua, không nội suy lại.
+- **Cọc:** Km, H1…H9 (100 m), cọc chi tiết theo khoảng cách nhập, TĐ/P/TC ở đầu, giữa, cuối mỗi đường cong tròn, cọc địa hình ở chỗ mặt đất đổi dốc (lệch quá 0,25 m so với dây cung). Cọc thường đánh số C1, C2… theo thứ tự.
+- **Trên bình đồ:** vạch cọc (lớp `COC`), tên cọc (lớp `COC_TEN`; lý trình ghi ở trắc dọc), đường trắc ngang (lớp `TUYEN_TRAC_NGANG`).
+- **Trắc dọc tự nhiên** (tỷ lệ ngang 1/1000, đứng 1/100), bảng số liệu: Tên cọc, Cao độ tự nhiên, Khoảng cách lẻ, Cự ly cộng dồn, Lý trình.
+- **Trắc ngang** tại từng cọc (tỷ lệ 1/200, 4 cột), bảng Cao độ TN và Khoảng cách; điểm cách nhau dưới 3,5 mm trên giấy được bỏ bớt để chữ không chồng.
+
+Tham số dùng qua Claude/MCP hoặc script: `interval`, `width` (hoặc `left`, `right`), `startChainage`, `reverse`, `hscale`, `vscale`, `xscale`, `planScale`, `columns`, `terrainTol`, `textElevations` (`auto`/`true`/`false`), `curveStakes`, `terrainStakes`, `marks`, `sectionLines`, `profile`, `sections`, `origin`, `sectionsOrigin`. Bản vẽ tính theo mét (tọa độ VN-2000 hoặc tọa độ giả định). Ở đỉnh đồi hoặc đáy trũng chỉ có đường đồng mức, mặt địa hình phẳng bằng cao độ đường đồng mức trong cùng; đo thêm điểm cao độ đỉnh để chính xác. Đường đỏ thiết kế thêm bằng lệnh `DUONGDO` (mục dưới).
+
+## Đường đỏ thiết kế trên trắc dọc: `DUONGDO`
+
+Lệnh `DUONGDO` (gõ tắt `KEDD`; menu Draw > Road > Profile Design Line) thêm đường đỏ vào trắc dọc đã vẽ bằng `TRACTUYEN` hoặc `TRACDOC`.
+
+1. Dùng `PLINE` kẻ đường đỏ ngay trên hình trắc dọc, mỗi đỉnh là một điểm đổi dốc (như kẻ trên giấy). Lý trình và cao độ đỉnh lấy theo vị trí điểm bấm trên trắc dọc.
+2. Gõ `DUONGDO`, chọn polyline vừa kẻ, nhập bán kính đường cong đứng lồi (mặc định 4000 m) và lõm (mặc định 1500 m); nhập 0 nếu không bố trí đường cong.
+
+VNCCad vẽ lại trắc dọc tại chỗ (một lần Ctrl+Z trở về như cũ), polyline kẻ tay được xóa:
+- **Đường đỏ** (lớp `TRAC_DOC_TK`) với đường cong đứng parabol: T = R·|i₂ − i₁| / 2, P = T² / 2R; trên mỗi đường cong ghi "Lồi/Lõm R = …", "T = …   P = …" (lớp `KICH_THUOC` và `CHU`).
+- **Bảng số liệu** đủ hàng: Tên cọc, Cao độ thiết kế, Cao độ tự nhiên, Đắp(+)/Đào(−), Khoảng cách lẻ, Cự ly cộng dồn, Lý trình, Độ dốc dọc / Chiều dài.
+- Cảnh báo khi hai đường cong đứng chồng lên nhau hoặc đường cong vượt ra ngoài đầu tuyến.
+
+Muốn đỉnh có cao độ đúng số chẵn, nhập trực tiếp: `TRACTUYEN` và `TRACDOC` nhận tham số `pvi` = [[lý trình, cao độ, R]…] (qua Claude/MCP hoặc script), `DUONGDO` cũng nhận `pvi` thay cho polyline. Kẻ lại đường đỏ mới rồi chạy `DUONGDO` lần nữa để sửa. Mỗi trắc dọc được ghi nhớ trong một nhóm (GROUP) `VNCCAD_TD<n>` lưu cùng file DXF.
+
+## Áp mặt cắt điển hình, khối lượng đào đắp: `APMCN`
+
+Lệnh `APMCN` (gõ tắt `APTK`; menu Draw > Road > Cut & Fill from Typical Section) dùng sau `TRACTUYEN` và `DUONGDO`.
+
+1. Gõ `APMCN`, chọn tim tuyến, chọn các đường đồng mức/điểm cao độ (Enter = cả bản vẽ).
+2. Nhập mặt cắt điển hình: bề rộng mặt đường (mặc định 7 m), lề gia cố mỗi bên (0,5 m), lề đất (0,5 m), mái đắp 1:m (1,5), mái đào 1:m (1,0).
+
+VNCCad lấy cao độ đường đỏ tại từng cọc, áp mặt cắt điển hình (dốc ngang, kết cấu áo đường như `MCNDH`), vẽ lại toàn bộ trắc ngang tại chỗ (một lần Ctrl+Z trở về như cũ):
+- **Đường thiết kế** (lớp `TRAC_NGANG_TK`), đáy áo đường (`MEP_DUONG`), mái đắp tới chân mái, nền đào có rãnh dọc 1:1 rồi mái đào tới mặt đất.
+- **Bảng dưới trắc ngang** 3 hàng: Cao độ thiết kế, Cao độ tự nhiên, Khoảng cách; tiêu đề ghi F đào, F đắp (m²) tính tới đáy áo đường.
+- **Bảng khối lượng** đào đắp theo diện tích trung bình giữa hai cọc, đặt dưới các trắc ngang, có dòng tổng.
+
+Khối lượng chưa trừ bóc hữu cơ, vét bùn, đánh cấp, chưa tính khuôn đường riêng và hệ số đầm nén; cọc mà mái taluy chưa chạm đất trong bề rộng trắc ngang được báo trong cảnh báo (tăng `width`). Tham số qua Claude/MCP hoặc script: `alignment` / `alignmentLayer`, `terrain` / `terrainLayers`, `profile`, `carriageway`, `shoulder`, `verge`, `fillSlope`, `cutSlope`, `crossfall`, `vergeSlope`, `layers`, `ditch` ({depth, bottom}), `width`, `xscale`, `columns`, `sectionsOrigin`.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

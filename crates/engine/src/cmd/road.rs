@@ -188,15 +188,15 @@ fn cells_of(p: &Value) -> Vec<Vec<String>> {
 // --- drawing helpers ---------------------------------------------------------------------------
 
 #[derive(Default)]
-struct Gen {
-    out: Vec<(String, EntityKind)>,
+pub(crate) struct Gen {
+    pub(crate) out: Vec<(String, EntityKind)>,
 }
 
 impl Gen {
-    fn line(&mut self, layer: &str, a: Vec2, b: Vec2) {
+    pub(crate) fn line(&mut self, layer: &str, a: Vec2, b: Vec2) {
         self.out.push((layer.into(), EntityKind::Line(Line { a: Vec3::new(a.x, a.y, 0.0), b: Vec3::new(b.x, b.y, 0.0) })));
     }
-    fn pline(&mut self, layer: &str, pts: &[Vec2], closed: bool) {
+    pub(crate) fn pline(&mut self, layer: &str, pts: &[Vec2], closed: bool) {
         if pts.len() < 2 {
             return;
         }
@@ -211,7 +211,8 @@ impl Gen {
             }),
         ));
     }
-    fn text(&mut self, layer: &str, at: Vec2, h: f64, s: &str, rot_deg: f64, ha: HAlign, va: VAlign) {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn text(&mut self, layer: &str, at: Vec2, h: f64, s: &str, rot_deg: f64, ha: HAlign, va: VAlign) {
         let p = Vec3::new(at.x, at.y, 0.0);
         let aligned = !(ha == HAlign::Left && va == VAlign::Baseline);
         self.out.push((
@@ -231,15 +232,19 @@ impl Gen {
         ));
     }
     /// Add everything to the active space, creating the layers used.
-    fn commit(self, s: &mut Session) -> Result<usize> {
+    pub(crate) fn commit(self, s: &mut Session) -> Result<usize> {
+        self.commit_handles(s).map(|h| h.len())
+    }
+    /// Like `commit`, returning the handles of what was added.
+    pub(crate) fn commit_handles(self, s: &mut Session) -> Result<Vec<cadcraft_doc::Handle>> {
         let space = s.space();
         let d = s.doc_mut()?;
         add_layers(d, &ROAD_LAYERS);
-        let n = self.out.len();
+        let mut hs = Vec::with_capacity(self.out.len());
         for (layer, kind) in self.out {
-            d.add(&space, Common { layer, ..Common::default() }, kind).map_err(|e| bad("road", e.to_string()))?;
+            hs.push(d.add(&space, Common { layer, ..Common::default() }, kind).map_err(|e| bad("road", e.to_string()))?);
         }
-        Ok(n)
+        Ok(hs)
     }
 }
 
@@ -257,11 +262,11 @@ pub(crate) fn origin(p: &Value, s: &Session) -> Vec2 {
 // --- longitudinal profile ----------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
-struct Stake {
-    name: String,
-    ch: f64,
-    ground: f64,
-    design: Option<f64>,
+pub(crate) struct Stake {
+    pub(crate) name: String,
+    pub(crate) ch: f64,
+    pub(crate) ground: f64,
+    pub(crate) design: Option<f64>,
 }
 
 fn stakes(rows: &[Vec<String>]) -> Vec<Stake> {
@@ -282,13 +287,37 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     if st.len() < 2 {
         return Err(bad("tracdoc", "cần ít nhất 2 cọc: Tên cọc, Lý trình, Cao độ TN, Cao độ TK"));
     }
+    let mut g = Gen::default();
+    let mut r = draw_profile(&mut g, s, &st, p);
+    let hs = g.commit_handles(s)?;
+    r["entities"] = json!(hs.len());
+    r["profile"] = json!(super::duongdo::register_profile(s, hs, &r)?);
+    Ok(r)
+}
+
+/// Lay out a longitudinal profile of sorted stakes into `g`. With no design level on any stake
+/// the data band shows the natural ground only (tên cọc, cao độ tự nhiên, khoảng cách lẻ,
+/// khoảng cách cộng dồn, lý trình).
+pub(crate) fn draw_profile(g: &mut Gen, s: &Session, st: &[Stake], p: &Value) -> Value {
+    use super::duongdo::{check, design_level, design_points, draw_design, parse_pvi, vcurves};
+    // A design line given as grade points replaces the design column.
+    let pv = parse_pvi(p);
+    let curves = vcurves(&pv);
+    let with_pvi: Vec<Stake>;
+    let st: &[Stake] = if pv.len() >= 2 {
+        with_pvi = st.iter().map(|k| Stake { design: design_level(&pv, &curves, k.ch), ..k.clone() }).collect();
+        &with_pvi
+    } else {
+        st
+    };
     let hscale = p.get("hscale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(1000.0);
     let vscale = p.get("vscale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(100.0);
     let k = hscale / 1000.0; // drawing metres per millimetre of paper
     let ex = hscale / vscale; // vertical exaggeration
     let o = origin(p, s);
-    let zmin = st.iter().map(|x| x.ground.min(x.design.unwrap_or(x.ground))).fold(f64::MAX, f64::min);
-    let zmax = st.iter().map(|x| x.ground.max(x.design.unwrap_or(x.ground))).fold(f64::MIN, f64::max);
+    let dz = design_points(&pv, &curves);
+    let zmin = st.iter().map(|x| x.ground.min(x.design.unwrap_or(x.ground))).chain(dz.iter().map(|q| q.1)).fold(f64::MAX, f64::min);
+    let zmax = st.iter().map(|x| x.ground.max(x.design.unwrap_or(x.ground))).chain(dz.iter().map(|q| q.1)).fold(f64::MIN, f64::max);
     let datum = p.get("datum").and_then(Value::as_f64).unwrap_or_else(|| (zmin - 2.0).floor());
     let ch0 = st.first().map_or(0.0, |x| x.ch);
     let x = |ch: f64| o.x + (ch - ch0);
@@ -298,16 +327,44 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     // Data band rows (label, height in paper mm); values are written up along each stake line.
     // Grades of the design line: runs of equal slope between grade breaks (chainage, chainage, %).
     let design_pts: Vec<(f64, f64)> = st.iter().filter_map(|sk| sk.design.map(|z| (sk.ch, z))).collect();
-    let grades = grade_runs(&design_pts);
+    let grades = if pv.len() >= 2 {
+        // Grades of the tangents between grade points.
+        let pts: Vec<(f64, f64)> = pv.iter().map(|q| (q.ch, q.z)).collect();
+        grade_runs(&pts)
+    } else {
+        grade_runs(&design_pts)
+    };
     let slope_band = p.get("slopeBand").and_then(Value::as_bool).unwrap_or(true) && !grades.is_empty();
-    let mut rows: Vec<(&str, f64)> = vec![
-        ("Tên cọc", 14.0),
-        ("Cao độ thiết kế (m)", 18.0),
-        ("Cao độ tự nhiên (m)", 18.0),
-        ("Đắp(+) / Đào(-) (m)", 16.0),
-        ("Khoảng cách lẻ (m)", 10.0),
-        ("Lý trình", 26.0),
-    ];
+    let natural = st.iter().all(|x| x.design.is_none());
+    // Row ids, in band order.
+    const NAME: u8 = 0;
+    const DESIGN: u8 = 1;
+    const GROUND: u8 = 2;
+    const DIFF: u8 = 3;
+    const DIST: u8 = 4;
+    const CUM: u8 = 5;
+    const CH: u8 = 6;
+    let defs: Vec<(u8, &str, f64)> = if natural {
+        vec![
+            (NAME, "Tên cọc", 14.0),
+            (GROUND, "Cao độ tự nhiên (m)", 18.0),
+            (DIST, "Khoảng cách lẻ (m)", 10.0),
+            (CUM, "Cự ly cộng dồn (m)", 18.0),
+            (CH, "Lý trình", 26.0),
+        ]
+    } else {
+        vec![
+            (NAME, "Tên cọc", 14.0),
+            (DESIGN, "Cao độ thiết kế (m)", 18.0),
+            (GROUND, "Cao độ tự nhiên (m)", 18.0),
+            (DIFF, "Đắp(+) / Đào(-) (m)", 16.0),
+            (DIST, "Khoảng cách lẻ (m)", 10.0),
+            (CUM, "Cự ly cộng dồn (m)", 18.0),
+            (CH, "Lý trình", 26.0),
+        ]
+    };
+    let row = |id: u8| defs.iter().position(|d| d.0 == id);
+    let mut rows: Vec<(&str, f64)> = defs.iter().map(|d| (d.1, d.2)).collect();
     if slope_band {
         rows.push(("Độ dốc dọc (%) / Chiều dài (m)", 14.0));
     }
@@ -321,7 +378,6 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     tops.push(band_bottom);
     let mid = |i: usize| (tops.get(i).copied().unwrap_or(o.y) + tops.get(i + 1).copied().unwrap_or(o.y)) / 2.0;
     let x_end = x(st.last().map_or(ch0, |s| s.ch));
-    let mut g = Gen::default();
     for t in &tops {
         g.line("BANG_SO_LIEU", Vec2::new(o.x - label_w, *t), Vec2::new(x_end, *t));
     }
@@ -334,21 +390,28 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     // Stakes: vertical lines; values just left of each line, reading upwards.
     let beside = 0.8 * k;
     let mut prev: Option<f64> = None;
-    for sk in &st {
+    for sk in st {
         let xx = x(sk.ch);
         let top = y(sk.ground.max(sk.design.unwrap_or(sk.ground)));
         g.line("COC", Vec2::new(xx, band_bottom), Vec2::new(xx, top));
-        let mut put = |i: usize, s: &str| g.text("CHU", Vec2::new(xx - beside, mid(i)), th, s, 90.0, HAlign::Center, VAlign::Bottom);
-        put(0, &sk.name);
+        let mut put = |id: u8, s: &str| {
+            if let Some(i) = row(id) {
+                g.text("CHU", Vec2::new(xx - beside, mid(i)), th, s, 90.0, HAlign::Center, VAlign::Bottom);
+            }
+        };
+        put(NAME, &sk.name);
         if let Some(dz) = sk.design {
-            put(1, &fmt2(dz));
-            put(3, &format!("{:+.2}", dz - sk.ground));
+            put(DESIGN, &fmt2(dz));
+            put(DIFF, &format!("{:+.2}", dz - sk.ground));
         }
-        put(2, &fmt2(sk.ground));
-        put(5, &format_chainage(sk.ch));
-        if let Some(pc) = prev {
+        put(GROUND, &fmt2(sk.ground));
+        put(CUM, &fmt2(sk.ch - ch0));
+        put(CH, &format_chainage(sk.ch));
+        if let (Some(pc), Some(i)) = (prev, row(DIST)) {
             let m = (x(pc) + xx) / 2.0;
-            g.text("CHU", Vec2::new(m, mid(4)), th, &fmt2(sk.ch - pc), 0.0, HAlign::Center, VAlign::Middle);
+            // A short gap gets its distance written upwards so neighbours do not overlap.
+            let (rot, h) = if xx - x(pc) < 12.0 * k { (90.0, th * 0.8) } else { (0.0, th) };
+            g.text("CHU", Vec2::new(m, mid(i)), h, &fmt2(sk.ch - pc), rot, HAlign::Center, VAlign::Middle);
         }
         prev = Some(sk.ch);
     }
@@ -380,26 +443,59 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
     // Ground and design lines.
     let ground: Vec<Vec2> = st.iter().map(|sk| Vec2::new(x(sk.ch), y(sk.ground))).collect();
     g.pline("TRAC_DOC_TN", &ground, false);
-    let design: Vec<Vec2> = st.iter().filter_map(|sk| sk.design.map(|z| Vec2::new(x(sk.ch), y(z)))).collect();
-    g.pline("TRAC_DOC_TK", &design, false);
+    if pv.len() >= 2 {
+        // Highest ground between two chainages, for placing the curve marks.
+        let ground_max = |a: f64, b: f64| st.iter().filter(|q| q.ch >= a - 1e-6 && q.ch <= b + 1e-6).map(|q| q.ground).fold(f64::MIN, f64::max);
+        draw_design(g, &pv, &curves, &ground_max, &x, &y, k);
+    } else {
+        let design: Vec<Vec2> = st.iter().filter_map(|sk| sk.design.map(|z| Vec2::new(x(sk.ch), y(z)))).collect();
+        g.pline("TRAC_DOC_TK", &design, false);
+    }
     // Datum line and title.
     g.line("BANG_SO_LIEU", Vec2::new(o.x, o.y), Vec2::new(x_end, o.y));
-    let title = str_param(p, "title").unwrap_or("TRẮC DỌC TUYẾN");
-    g.text("CHU", Vec2::new((o.x + x_end) / 2.0, y(zmax) + 12.0 * k), 5.0 * k, title, 0.0, HAlign::Center, VAlign::Bottom);
+    let title = str_param(p, "title").unwrap_or(if natural { "TRẮC DỌC TỰ NHIÊN" } else { "TRẮC DỌC TUYẾN" });
+    // Leave room above the highest point for the vertical curve marks.
+    let lift = if curves.is_empty() { 0.0 } else { 18.0 * k };
+    g.text("CHU", Vec2::new((o.x + x_end) / 2.0, y(zmax) + lift + 12.0 * k), 5.0 * k, title, 0.0, HAlign::Center, VAlign::Bottom);
     g.text(
         "CHU",
-        Vec2::new((o.x + x_end) / 2.0, y(zmax) + 6.0 * k),
+        Vec2::new((o.x + x_end) / 2.0, y(zmax) + lift + 6.0 * k),
         th,
         &format!("Tỷ lệ: ngang 1/{hscale:.0}, đứng 1/{vscale:.0}"),
         0.0,
         HAlign::Center,
         VAlign::Bottom,
     );
-    let n = g.commit(s)?;
     let length = st.last().map_or(0.0, |l| l.ch) - ch0;
     let msg = format!("Đã vẽ trắc dọc {} cọc, dài {:.2} m (MSS {datum:.2}).", st.len(), length);
     let grades: Vec<Value> = grades.iter().map(|(a, z, g)| json!({ "from": a, "to": z, "grade": g, "length": z - a })).collect();
-    Ok(json!({ "entities": n, "stakes": st.len(), "length": length, "datum": datum, "grades": grades, "message": msg }))
+    let top = y(zmax) + lift + 12.0 * k + 5.0 * k;
+    let levels: Vec<Value> = st
+        .iter()
+        .filter_map(|q| {
+            let z = q.design?;
+            let d = z - q.ground;
+            Some(json!({ "name": q.name, "chainage": q.ch, "ground": q.ground, "design": z, "fill": d.max(0.0), "cut": (-d).max(0.0) }))
+        })
+        .collect();
+    let vc: Vec<Value> = curves
+        .iter()
+        .map(|c| json!({ "chainage": c.pvi.ch, "level": c.pvi.z, "R": c.pvi.r, "T": c.t, "P": c.p, "start": c.start, "end": c.end, "kind": if c.crest { "loi" } else { "lom" } }))
+        .collect();
+    let warnings = check(&pv, &curves);
+    let mut msg = msg;
+    if pv.len() >= 2 {
+        msg = format!("{} Đường đỏ {} đỉnh, {} đường cong đứng.", msg.trim_end(), pv.len(), curves.len());
+        for w in &warnings {
+            msg.push_str(&format!(" Lưu ý: {w}."));
+        }
+    }
+    json!({
+        "stakes": st.len(), "length": length, "datum": datum, "grades": grades, "message": msg,
+        "origin": [o.x, o.y], "ch0": ch0, "hscale": hscale, "vscale": vscale, "title": title,
+        "designLevels": levels, "curves": vc, "warnings": warnings,
+        "bounds": [[o.x - label_w, band_bottom], [x_end, top]],
+    })
 }
 
 /// Runs of equal grade (%) along the design line: (from chainage, to chainage, grade %).
@@ -422,11 +518,16 @@ pub fn grade_runs(pts: &[(f64, f64)]) -> Vec<(f64, f64, f64)> {
 // --- cross sections ----------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Default)]
-struct Section {
-    name: String,
-    ch: f64,
-    ground: Vec<(f64, f64)>,
-    design: Vec<(f64, f64)>,
+pub(crate) struct Section {
+    pub(crate) name: String,
+    pub(crate) ch: f64,
+    pub(crate) ground: Vec<(f64, f64)>,
+    pub(crate) design: Vec<(f64, f64)>,
+    /// Bottom of the pavement (đáy kết cấu áo đường), drawn under the surface when given.
+    pub(crate) subgrade: Vec<(f64, f64)>,
+    /// Cut and fill areas worked out by the caller (against the subgrade), instead of between
+    /// the ground and the design surface.
+    pub(crate) areas: Option<(f64, f64)>,
 }
 
 fn pairs(cells: &[String]) -> Vec<(f64, f64)> {
@@ -476,6 +577,7 @@ fn sections_from_json(v: &Value) -> Vec<Section> {
                     ch: s.get("chainage").and_then(|c| c.as_f64().or_else(|| c.as_str().and_then(chainage))).unwrap_or(0.0),
                     ground: pts(s.get("ground")),
                     design: pts(s.get("design")),
+                    ..Section::default()
                 })
                 .collect()
         })
@@ -543,6 +645,32 @@ fn run_tracngang(s: &mut Session, p: &Value) -> Result<Value> {
     if secs.is_empty() {
         return Err(bad("tracngang", "không có mặt cắt nào: mỗi dòng gồm Tên cọc, Lý trình, TN hoặc TK, rồi các cặp khoảng cách – cao độ"));
     }
+    let mut g = Gen::default();
+    let (results, layout) = draw_sections(&mut g, s, &secs, p);
+    let n = g.commit(s)?;
+    let scale = p.get("scale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(200.0);
+    // Optional quantity table right below the sections.
+    let mut table = Value::Null;
+    if p.get("table").and_then(Value::as_bool).unwrap_or(false) {
+        let rows: Vec<Vec<String>> = results
+            .iter()
+            .map(|r| vec![r["name"].as_str().unwrap_or("").to_string(), r["chainage"].to_string(), r["cut"].to_string(), r["fill"].to_string()])
+            .collect();
+        table = quantity_table(s, &rows, layout.below, scale.min(100.0))?;
+    }
+    let msg = format!("Đã vẽ {} mặt cắt ngang.", secs.len());
+    Ok(json!({ "entities": n, "sections": results, "table": table, "message": msg }))
+}
+
+/// Where a set of cross sections landed.
+pub(crate) struct SectionsLayout {
+    /// Top-left of the space right below the sections.
+    pub(crate) below: Vec2,
+    pub(crate) bounds: cadcraft_geom::Bounds2,
+}
+
+/// Lay out cross sections into `g` in a grid of `columns`; returns the cut/fill per section.
+pub(crate) fn draw_sections(g: &mut Gen, s: &Session, secs: &[Section], p: &Value) -> (Vec<Value>, SectionsLayout) {
     let scale = p.get("scale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(200.0);
     let k = scale / 1000.0;
     let cols = p.get("columns").and_then(Value::as_u64).unwrap_or(3).clamp(1, 20) as usize;
@@ -562,8 +690,8 @@ fn run_tracngang(s: &mut Session, p: &Value) -> Result<Value> {
     let cell_w = (omax - omin) + 70.0 * k;
     let cell_h = dzmax + 2.0 + 3.0 * row_h + 30.0 * k;
     let (th, lh) = (2.0 * k, 3.5 * k);
-    let mut g = Gen::default();
     let mut results = Vec::new();
+    let mut bounds = cadcraft_geom::Bounds2::EMPTY;
     for (i, sec) in secs.iter().enumerate() {
         let (c, r) = (i % cols, i / cols);
         // Datum point of this section: centre-line x, datum y.
@@ -576,32 +704,56 @@ fn run_tracngang(s: &mut Session, p: &Value) -> Result<Value> {
         let lmax = sec.ground.last().map_or(0.0, |q| q.0).max(sec.design.last().map_or(0.0, |q| q.0));
         // Datum line, band with its label column, and labels.
         let lab = cx + lmin - 30.0 * k;
-        for j in 0..=2 {
+        // Band rows: design levels (when there is a design line), ground levels, offsets.
+        let has_design = !sec.design.is_empty();
+        let nrows: u32 = if has_design { 3 } else { 2 };
+        let row_tn = if has_design { 1.0 } else { 0.0 };
+        let band_bottom = base_y - row_h * f64::from(nrows);
+        for j in 0..=nrows {
             let y = base_y - row_h * f64::from(j);
             g.line("BANG_SO_LIEU", Vec2::new(lab, y), Vec2::new(cx + lmax, y));
         }
         for x in [lab, cx + lmin, cx + lmax] {
-            g.line("BANG_SO_LIEU", Vec2::new(x, base_y), Vec2::new(x, base_y - row_h * 2.0));
+            g.line("BANG_SO_LIEU", Vec2::new(x, base_y), Vec2::new(x, band_bottom));
         }
-        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 0.5), th, "Cao độ TN (m)", 0.0, HAlign::Left, VAlign::Middle);
-        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 1.5), th, "Khoảng cách (m)", 0.0, HAlign::Left, VAlign::Middle);
+        if has_design {
+            g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * 0.5), th, "Cao độ TK (m)", 0.0, HAlign::Left, VAlign::Middle);
+        }
+        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * (row_tn + 0.5)), th, "Cao độ TN (m)", 0.0, HAlign::Left, VAlign::Middle);
+        g.text("CHU", Vec2::new(lab + 1.5 * k, base_y - row_h * (row_tn + 1.5)), th, "Khoảng cách (m)", 0.0, HAlign::Left, VAlign::Middle);
         g.text("CHU", Vec2::new(cx + lmin, base_y + 1.0 * k), th, &format!("MSS {datum:.2}"), 0.0, HAlign::Left, VAlign::Bottom);
         for q in &sec.ground {
             let at = pt(q);
-            g.line("COC", Vec2::new(at.x, base_y - row_h * 2.0), Vec2::new(at.x, base_y));
+            g.line("COC", Vec2::new(at.x, band_bottom), Vec2::new(at.x, base_y - row_h * row_tn));
+            g.line("COC", Vec2::new(at.x, base_y), Vec2::new(at.x, at.y));
             // Values read upwards just left of the stake line, as in the profile's band.
             let tx = at.x - th * 0.6;
-            g.text("CHU", Vec2::new(tx, base_y - row_h * 0.5), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
-            g.text("CHU", Vec2::new(tx, base_y - row_h * 1.5), th * 0.9, &format!("{:.1}", q.0), 90.0, HAlign::Center, VAlign::Middle);
+            g.text("CHU", Vec2::new(tx, base_y - row_h * (row_tn + 0.5)), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
+            g.text("CHU", Vec2::new(tx, base_y - row_h * (row_tn + 1.5)), th * 0.9, &format!("{:.1}", q.0), 90.0, HAlign::Center, VAlign::Middle);
+        }
+        if has_design {
+            // Design levels at the template's break points, skipping ones too close to read.
+            let mut last_x = f64::MIN;
+            for q in &sec.design {
+                let at = pt(q);
+                if at.x - last_x < th * 2.2 && q.0.abs() > 1e-6 {
+                    continue;
+                }
+                last_x = at.x;
+                g.line("TRAC_NGANG_TK", Vec2::new(at.x, base_y - row_h), Vec2::new(at.x, base_y));
+                g.text("CHU", Vec2::new(at.x - th * 0.6, base_y - row_h * 0.5), th * 0.9, &fmt2(q.1), 90.0, HAlign::Center, VAlign::Middle);
+            }
         }
         // Centre line, ground, design.
         let top = sec.ground.iter().chain(&sec.design).map(|q| q.1).fold(f64::MIN, f64::max);
-        g.line("TIM_TUYEN", Vec2::new(cx, base_y - row_h * 2.0), Vec2::new(cx, base_y + (top - datum) + 6.0 * k));
+        g.line("TIM_TUYEN", Vec2::new(cx, band_bottom), Vec2::new(cx, base_y + (top - datum) + 6.0 * k));
         let gpts: Vec<Vec2> = sec.ground.iter().map(pt).collect();
         g.pline("TRAC_NGANG_TN", &gpts, false);
         let dpts: Vec<Vec2> = sec.design.iter().map(pt).collect();
         g.pline("TRAC_NGANG_TK", &dpts, false);
-        let (cut, fill) = cut_fill(&sec.ground, &sec.design);
+        let spts: Vec<Vec2> = sec.subgrade.iter().map(pt).collect();
+        g.pline("MEP_DUONG", &spts, false);
+        let (cut, fill) = sec.areas.unwrap_or_else(|| cut_fill(&sec.ground, &sec.design));
         let title_y = base_y + (top - datum) + 10.0 * k;
         g.text(
             "CHU",
@@ -612,28 +764,21 @@ fn run_tracngang(s: &mut Session, p: &Value) -> Result<Value> {
             HAlign::Center,
             VAlign::Bottom,
         );
-        g.text("CHU", Vec2::new(cx, title_y), th, &format!("F đào = {cut:.2} m²   F đắp = {fill:.2} m²"), 0.0, HAlign::Center, VAlign::Bottom);
+        if !sec.design.is_empty() {
+            g.text("CHU", Vec2::new(cx, title_y), th, &format!("F đào = {cut:.2} m²   F đắp = {fill:.2} m²"), 0.0, HAlign::Center, VAlign::Bottom);
+        }
+        bounds.add(Vec2::new(lab, band_bottom));
+        bounds.add(Vec2::new(cx + lmax, title_y + lh * 2.6));
         results.push(json!({ "name": sec.name, "chainage": sec.ch, "cut": cut, "fill": fill }));
     }
-    let n = g.commit(s)?;
-    // Optional quantity table right below the sections.
-    let mut table = Value::Null;
-    if p.get("table").and_then(Value::as_bool).unwrap_or(false) {
-        let rows: Vec<Vec<String>> = results
-            .iter()
-            .map(|r| vec![r["name"].as_str().unwrap_or("").to_string(), r["chainage"].to_string(), r["cut"].to_string(), r["fill"].to_string()])
-            .collect();
-        let rows_n = secs.len().div_ceil(cols);
-        let at = Vec2::new(o.x, o.y - rows_n as f64 * cell_h);
-        table = quantity_table(s, &rows, at, scale.min(100.0))?;
-    }
-    let msg = format!("Đã vẽ {} mặt cắt ngang.", secs.len());
-    Ok(json!({ "entities": n, "sections": results, "table": table, "message": msg }))
+    let rows_n = secs.len().div_ceil(cols);
+    let below = Vec2::new(o.x, o.y - rows_n as f64 * cell_h);
+    (results, SectionsLayout { below, bounds })
 }
 
 // --- quantity table ----------------------------------------------------------------------------
 
-fn quantity_table(s: &mut Session, rows: &[Vec<String>], at: Vec2, scale: f64) -> Result<Value> {
+pub(crate) fn quantity_table(s: &mut Session, rows: &[Vec<String>], at: Vec2, scale: f64) -> Result<Value> {
     let mut data: Vec<(String, f64, f64, f64)> =
         rows.iter().filter_map(|r| Some((r.first()?.clone(), chainage(r.get(1)?)?, num(r.get(2)?)?, num(r.get(3)?)?))).collect();
     data.sort_by(|a, b| a.1.total_cmp(&b.1));

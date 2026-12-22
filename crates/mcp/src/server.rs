@@ -22,7 +22,14 @@ session. Fastest path: command_line with AutoCAD syntax, e.g. `line 0,0 10,0 10,
 `rectang 0,0 4,3`, `zoom e`; or execute with JSON (list_commands shows ids and parameter docs). AutoLISP works \
 too: command_line `(command \"line\" \"0,0\" \"100,0\" \"\")` or a whole `(defun ...)` program through script. \
 Engineering tools: `vnlayers` makes the TCVN 8-20:2002 road/bridge layer set; `tracdoc` draws a longitudinal \
-profile and `tracngang` cross sections from stake tables pasted as text; `bangkl` makes the cut/fill quantity \
+profile and `tracngang` cross sections from stake tables pasted as text; `tractuyen` builds a ground surface (TIN) \
+from the plan's contours (elevation/Z), survey points or spot-height numbers and, from a centre line drawn on the plan \
+(handle of a polyline/line/arc), sets out the stakes (Km, H, detail stakes, TĐ/P/TC, terrain stakes) and draws the \
+natural longitudinal profile and a cross section at each stake (metres); `duongdo` redraws a profile made by \
+`tracdoc`/`tractuyen` with its design line from grade points `pvi` [[chainage, level, R?]…] (vertical curves R, T, P, \
+design levels, cut/fill at stakes; `tracdoc` and `tractuyen` take `pvi` too); `apmcn` then applies a typical \
+section (carriageway, shoulders, slopes, cut ditches) at every stake from the design line, redraws the cross sections \
+with cut/fill areas and adds the earthwork quantity table; `bangkl` makes the cut/fill quantity \
 table; `vnstyles` makes the `VN` text style and `VN_1-<scale>` dimension styles (2.5 mm text and arrows on paper); \
 `khungten` inserts an A0–A4 sheet frame with a title block (attributes DU_AN, HANG_MUC, TEN_BAN_VE, SO_TO, \
 TONG_SO_TO, TY_LE, NGAY, DON_VI, THIET_KE, KIEM_TRA, CHU_TRI, CHU_NHIEM) scaled for the drawing and returns the \
@@ -54,6 +61,16 @@ ground and design levels, cut/fill depths) against the table, fix anything wrong
         "Draw road cross sections in VNCCad. 1) Call connection. 2) new_drawing {metric:true} if needed, execute vnlayers {set:\"duong\"}. \
 3) execute tracngang with data = the table below, scale 200, columns 3, table true. 4) render and check each section has both a \
 ground (TN) and a design (TK) line and sensible cut/fill areas; report the totals. 5) Ask where to save.\n\nBảng trắc ngang:\n{bang_trac_ngang}",
+    ),
+    (
+        "trac_doc_tu_binh_do",
+        "Vẽ trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ",
+        &[("yeu_cau", "Khoảng cách cọc, bề rộng trắc ngang, tỷ lệ… (để trống = mặc định 20 m, 20 m, 1/1000-1/100, 1/200)")],
+        "Draw the natural longitudinal profile and cross sections along a centre line drawn on the open topographic plan. \
+1) Call connection. 2) query_entities to find the centre line (usually layer TIM_TUYEN, a polyline) and check the contours carry \
+an elevation (LWPOLYLINE elevation or 3D polyline Z) or that spot heights exist (points/blocks with Z, numeric texts). \
+3) execute tractuyen {alignment: <handle>, interval, width, …} using the request below. 4) Read its message and warnings, zoom \
+to the returned bounds, render, check the stake names, chainages and ground levels in the band. 5) Ask where to save.\n\nYêu cầu:\n{yeu_cau}",
     ),
     (
         "ban_ve_ky_thuat",

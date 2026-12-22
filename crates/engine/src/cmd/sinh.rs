@@ -255,7 +255,7 @@ pub(crate) fn area(pts: &[Vec2]) -> f64 {
 
 const MCNDH: &str = "mcndh";
 
-fn pavement_layers(p: &Value) -> Result<Vec<(String, f64)>> {
+pub(crate) fn pavement_layers(p: &Value) -> Result<Vec<(String, f64)>> {
     let Some(v) = p.get("layers") else {
         return Ok(vec![
             ("Bê tông nhựa chặt C12,5".into(), 0.05),
@@ -305,26 +305,26 @@ fn right_half(c: &Xs) -> (Vec<Vec2>, bool) {
     }
 }
 
-struct Xs {
-    carriageway: f64,
-    shoulder: f64,
-    verge: f64,
-    i: f64,
-    iv: f64,
+pub(crate) struct Xs {
+    pub(crate) carriageway: f64,
+    pub(crate) shoulder: f64,
+    pub(crate) verge: f64,
+    pub(crate) i: f64,
+    pub(crate) iv: f64,
     h: f64,
-    m_fill: f64,
-    m_cut: f64,
-    ditch_depth: f64,
-    ditch_bottom: f64,
+    pub(crate) m_fill: f64,
+    pub(crate) m_cut: f64,
+    pub(crate) ditch_depth: f64,
+    pub(crate) ditch_bottom: f64,
 }
 
 impl Xs {
-    fn edges(&self) -> (f64, f64, f64) {
+    pub(crate) fn edges(&self) -> (f64, f64, f64) {
         let b1 = self.carriageway / 2.0;
         let b2 = b1 + self.shoulder;
         (b1, b2, b2 + self.verge)
     }
-    fn from(p: &Value) -> Result<Xs> {
+    pub(crate) fn from(p: &Value) -> Result<Xs> {
         let ditch = p.get("ditch").cloned().unwrap_or(Value::Null);
         Ok(Xs {
             carriageway: num_in(MCNDH, p, "carriageway", 7.0, 1.0, 60.0)?,
