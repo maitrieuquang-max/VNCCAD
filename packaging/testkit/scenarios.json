@@ -51,5 +51,9 @@
  ["Tính năng mới beta.2", "XREF", "XREF → Chèn bản vẽ tham chiếu…; Nạp lại / Gỡ / Gắn hẳn", "Chèn được bản vẽ khác; quản lý được", "Cả hai"],
  ["Tính năng mới beta.2", "Page Setup Manager", "PAGESETUP: sửa thiết lập từng layout; Áp cho mọi layout", "Lưu được thiết lập trang cho layout", "Cả hai"],
  ["Tính năng mới beta.2", "HIDEOBJECTS / ISOLATEOBJECTS / UNISOLATEOBJECTS", "Ẩn vài đối tượng; chỉ hiện đối tượng chọn; bỏ ẩn", "Ẩn/hiện đúng", "Cả hai"],
- ["Tính năng mới beta.2", "Tệp .FAS", "APPLOAD một tệp .fas", "Báo rõ: .FAS là LISP đã mã hóa, cần tệp .lsp (chưa chạy được .fas)", "Cả hai"]
+ ["Tính năng mới beta.2", "Tệp .FAS", "APPLOAD một tệp .fas", "Báo rõ: .FAS là LISP đã mã hóa, cần tệp .lsp (chưa chạy được .fas)", "Cả hai"],
+ ["Tính năng mới beta.6", "TRACTUYEN: trắc dọc, trắc ngang từ bình đồ", "Mở mau/binh_do_mau_duong_dong_muc.dxf; gõ TRACTUYEN; chọn tim tuyến (lớp TIM_TUYEN); Enter để lấy cả bản vẽ làm địa hình", "Cọc rải trên bình đồ (Km, H, cọc chi tiết, TĐ/P/TC); trắc dọc tự nhiên có bảng số liệu; trắc ngang tại từng cọc", "Cả hai"],
+ ["Tính năng mới beta.6", "DUONGDO: đường đỏ trên trắc dọc", "Sau TRACTUYEN: dùng PLINE kẻ đường đỏ trên trắc dọc qua các điểm đổi dốc; gõ DUONGDO, chọn polyline; Enter nhận R mặc định", "Trắc dọc vẽ lại có đường đỏ, đường cong đứng ghi R, T, P; bảng có Cao độ thiết kế, Đắp/Đào, Độ dốc dọc; Ctrl+Z trở về như cũ", "Cả hai"],
+ ["Tính năng mới beta.6", "APMCN: áp mặt cắt điển hình, khối lượng đào đắp", "Sau DUONGDO: gõ APMCN, chọn tim tuyến, Enter lấy địa hình, nhập bề rộng mặt đường, lề, mái taluy (Enter nhận mặc định)", "Mỗi trắc ngang có đường thiết kế, F đào, F đắp; bảng tổng hợp khối lượng dưới trắc ngang; số liệu hợp lý so với tính tay vài cọc", "Cả hai"],
+ ["Tính năng mới beta.6", "Lưu và mở lại", "Lưu bản vẽ sau APMCN ra DXF, đóng, mở lại; chạy lại DUONGDO hoặc APMCN", "Chạy lại được, thay trắc dọc/trắc ngang cũ tại chỗ, không vẽ chồng", "Cả hai"]
 ]

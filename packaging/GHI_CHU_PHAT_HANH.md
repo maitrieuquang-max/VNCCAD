@@ -1,16 +1,18 @@
 
 **Đây là bản thử nghiệm**, chưa dùng cho hồ sơ chính thức.
 
-Bản này sửa lỗi mở file DWG/DXF lớn:
+Bản này thêm ba lệnh thiết kế đường từ bình đồ (Draw > Road), làm theo thứ tự:
 
-- File từ 2 MB trở lên được đọc trong nền: giữa cửa sổ hiện "Đang mở … giây", cửa sổ không còn đứng im ("Not Responding"), các bản vẽ khác vẫn dùng được.
-- Mở nhanh hơn và tốn ít bộ nhớ hơn. Thử với một mặt bằng tổng thể 26 MB: 8,0 giây xuống 5,5 giây, bộ nhớ đỉnh 2,9 GB xuống 1,7 GB (đo trên máy chủ, máy văn phòng có thể chậm hơn).
-- Khung OLE (bảng Excel, ảnh Word nhúng trong bản vẽ) không được đọc vì VNCCad chưa hiển thị chúng.
+- `TRACTUYEN` (`CATTUYEN`): kẻ tim tuyến trên bình đồ có đường đồng mức hoặc điểm cao độ, VNCCad tự rải cọc (Km, H, cọc chi tiết, TĐ/P/TC, cọc địa hình), vẽ trắc dọc tự nhiên có bảng số liệu và trắc ngang tại từng cọc.
+- `DUONGDO` (`KEDD`): kẻ đường đỏ bằng PLINE ngay trên trắc dọc, VNCCad vẽ lại trắc dọc với đường cong đứng (R, T, P), cao độ thiết kế, đào/đắp tại cọc, độ dốc dọc.
+- `APMCN` (`APTK`): áp mặt cắt điển hình (mặt đường, lề, mái taluy, rãnh đào) lên từng trắc ngang, ra F đào, F đắp và bảng tổng hợp khối lượng đào đắp.
 
-Những gì **chưa kiểm tra trên Windows thật**:
+Bình đồ mẫu để thử: `mau/binh_do_mau_duong_dong_muc.dxf` (tim tuyến ở lớp TIM_TUYEN). Hướng dẫn chi tiết trong VNCCAD.md; phiếu test có thêm 4 kịch bản nhóm "Tính năng mới beta.6".
 
-- Chưa mở giao diện VNCCad trên một máy Windows thật. Bản Windows chỉ được dựng và chạy kiểm thử tự động trên máy chủ GitHub.
-- Trợ lý AI chưa gọi dịch vụ AI trả phí thật.
-- Chưa thử lưu khóa AI vào Windows Credential Manager trên máy thật.
+Những gì **chưa kiểm tra**:
 
-Cập nhật: tải VNCCad-0.9.2-beta.5-windows-x64.zip, giải nén đè lên thư mục cũ rồi chạy VNCCad.exe. Gặp lỗi gì, ghi vào PHIEU_TEST.xlsx và gửi lại.
+- Chưa mở giao diện VNCCad trên một máy Windows thật; bản Windows chỉ được dựng và chạy kiểm thử tự động trên máy chủ GitHub.
+- Chưa chạy trên bình đồ khảo sát thật (mới thử trên bình đồ mẫu 37 đường đồng mức).
+- Khối lượng đào đắp chưa trừ bóc hữu cơ, vét bùn, đánh cấp, chưa nhân hệ số đầm nén; chưa tính siêu cao, mở rộng trong đường cong; chưa kiểm bán kính đường cong đứng tối thiểu theo TCVN 4054.
+
+Cập nhật: tải VNCCad-0.9.2-beta.6-windows-x64.zip, giải nén đè lên thư mục cũ rồi chạy VNCCad.exe. Gặp lỗi gì, ghi vào PHIEU_TEST.xlsx và gửi lại.
