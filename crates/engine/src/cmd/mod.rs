@@ -52,6 +52,7 @@ mod view;
 pub mod vn;
 pub mod vnmau;
 pub mod xref;
+pub mod xuatcoc;
 
 pub mod curves;
 pub mod helpers;
@@ -209,6 +210,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(duongdo::specs());
         v.extend(daodap::specs());
         v.extend(danto::specs());
+        v.extend(xuatcoc::specs());
         v.extend(vnmau::specs());
         v.extend(sinh::specs());
         v.extend(sinh_cau::specs());

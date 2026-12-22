@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), `DANTO` (dàn trắc dọc, trắc ngang vào khung tên), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), `DANTO` (dàn trắc dọc, trắc ngang vào khung tên), `XUATCOC` (bảng cọc ra Excel), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -315,6 +315,15 @@ VNCCad tạo mỗi tờ một layout (tên `TD1-TD01`, `TD1-TN01`, `TD1-KL01`…
 - **Bảng khối lượng** (của `APMCN`): ngắt giữa các dòng, tờ sau lặp lại tiêu đề và hàng đầu bảng.
 
 Hình trong model không bị dịch chuyển: mỗi tờ nhìn vào model qua khung nhìn đã khóa tỷ lệ (lớp `KHUNG_NHIN`, không in), nên sửa trắc dọc hay chạy lại `APMCN` thì tờ cập nhật theo; chạy lại `DANTO` thì thay các tờ cũ. In tất cả ra một file PDF nhiều trang bằng `PUBLISH`. Bản vẽ quá cao so với khổ đã chọn thì VNCCad tự dùng khổ lớn hơn và báo lại. Tham số qua Claude/MCP hoặc script: `profile`, `size`, `parts` (`profile`, `sections`, `table`), `fields`, `prefix`.
+
+## Bảng cọc ra Excel: `XUATCOC`
+
+Lệnh `XUATCOC` (gõ tắt `BANGCOC`; menu Draw > Road > Stake Table to Excel...) xuất trắc dọc vẽ sau cùng ra file Excel (.xlsx): bản desktop hỏi chỗ lưu, bản web tải về.
+
+- **Sheet "Bảng cọc":** STT, tên cọc, lý trình (Km… và số mét), khoảng cách lẻ, cự ly cộng dồn, tọa độ X, Y của cọc trên tim tuyến, cao độ tự nhiên, cao độ thiết kế, đắp(+)/đào(−); có thêm F đào, F đắp khi đã chạy `APMCN`.
+- **Sheet "Khối lượng đào đắp":** bảng khối lượng của `APMCN`, số là số (cộng, lọc được trong Excel).
+
+Tọa độ lấy theo tim tuyến ở lớp `TIM_TUYEN` (không có lớp đó thì lệnh hỏi chọn tim tuyến, Enter để bỏ qua tọa độ). Số đọc lại từ hình trắc dọc nên lý trình làm tròn tới cm. Tham số qua Claude/MCP hoặc script: `profile`, `alignment` / `alignmentLayer`, `path`.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

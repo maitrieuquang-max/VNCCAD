@@ -616,54 +616,68 @@ fn crc32(data: &[u8]) -> u32 {
 
 /// A ZIP archive holding one deflated file.
 pub fn zip_one(name: &str, data: &[u8]) -> Vec<u8> {
-    let comp = miniz_oxide::deflate::compress_to_vec(data, 6);
-    let crc = crc32(data);
-    let n = name.as_bytes();
+    zip_files(&[(name, data)])
+}
+
+/// A ZIP archive of deflated files (names in UTF-8).
+pub fn zip_files(files: &[(&str, &[u8])]) -> Vec<u8> {
     let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
     let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
-    let (csize, usize_) = (u32::try_from(comp.len()).unwrap_or(u32::MAX), u32::try_from(data.len()).unwrap_or(u32::MAX));
-    let mut z = Vec::with_capacity(comp.len() + 200);
-    // Local file header.
-    le32(&mut z, 0x0403_4b50);
-    le16(&mut z, 20);
-    le16(&mut z, 0x0800); // UTF-8 names
-    le16(&mut z, 8); // deflate
-    le16(&mut z, 0);
-    le16(&mut z, 0x21);
-    le32(&mut z, crc);
-    le32(&mut z, csize);
-    le32(&mut z, usize_);
-    le16(&mut z, n.len() as u16);
-    le16(&mut z, 0);
-    z.extend_from_slice(n);
-    z.extend_from_slice(&comp);
-    let cd_at = z.len() as u32;
-    // Central directory.
-    le32(&mut z, 0x0201_4b50);
-    le16(&mut z, 20);
-    le16(&mut z, 20);
-    le16(&mut z, 0x0800);
-    le16(&mut z, 8);
-    le16(&mut z, 0);
-    le16(&mut z, 0x21);
-    le32(&mut z, crc);
-    le32(&mut z, csize);
-    le32(&mut z, usize_);
-    le16(&mut z, n.len() as u16);
-    le16(&mut z, 0);
-    le16(&mut z, 0);
-    le16(&mut z, 0);
-    le16(&mut z, 0);
-    le32(&mut z, 0);
-    le32(&mut z, 0);
-    z.extend_from_slice(n);
-    let cd_len = z.len() as u32 - cd_at;
+    let mut z = Vec::new();
+    let mut central = Vec::new();
+    let mut count: u16 = 0;
+    for (name, data) in files.iter().take(u16::MAX as usize) {
+        let comp = miniz_oxide::deflate::compress_to_vec(data, 6);
+        let crc = crc32(data);
+        let n = name.as_bytes();
+        let nl = u16::try_from(n.len()).unwrap_or(u16::MAX);
+        let n = n.get(..usize::from(nl)).unwrap_or(n);
+        let (csize, usize_) = (u32::try_from(comp.len()).unwrap_or(u32::MAX), u32::try_from(data.len()).unwrap_or(u32::MAX));
+        let at = u32::try_from(z.len()).unwrap_or(u32::MAX);
+        // Local file header.
+        le32(&mut z, 0x0403_4b50);
+        le16(&mut z, 20);
+        le16(&mut z, 0x0800); // UTF-8 names
+        le16(&mut z, 8); // deflate
+        le16(&mut z, 0);
+        le16(&mut z, 0x21);
+        le32(&mut z, crc);
+        le32(&mut z, csize);
+        le32(&mut z, usize_);
+        le16(&mut z, nl);
+        le16(&mut z, 0);
+        z.extend_from_slice(n);
+        z.extend_from_slice(&comp);
+        // Its central directory entry.
+        le32(&mut central, 0x0201_4b50);
+        le16(&mut central, 20);
+        le16(&mut central, 20);
+        le16(&mut central, 0x0800);
+        le16(&mut central, 8);
+        le16(&mut central, 0);
+        le16(&mut central, 0x21);
+        le32(&mut central, crc);
+        le32(&mut central, csize);
+        le32(&mut central, usize_);
+        le16(&mut central, nl);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le32(&mut central, 0);
+        le32(&mut central, at);
+        central.extend_from_slice(n);
+        count = count.saturating_add(1);
+    }
+    let cd_at = u32::try_from(z.len()).unwrap_or(u32::MAX);
+    let cd_len = u32::try_from(central.len()).unwrap_or(u32::MAX);
+    z.extend_from_slice(&central);
     // End of central directory.
     le32(&mut z, 0x0605_4b50);
     le16(&mut z, 0);
     le16(&mut z, 0);
-    le16(&mut z, 1);
-    le16(&mut z, 1);
+    le16(&mut z, count);
+    le16(&mut z, count);
     le32(&mut z, cd_len);
     le32(&mut z, cd_at);
     le16(&mut z, 0);
