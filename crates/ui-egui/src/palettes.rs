@@ -169,7 +169,13 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
             let active = app.ui.toolset_tab == name;
             let resp = ui.interact(tr, ui.id().with(("ts", name)), Sense::click());
             p.rect_filled(tr, 0.0, if active { t.tab_active } else { t.chrome });
-            p.text(tr.center(), egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(13.5), if active { t.text } else { t.text_dim });
+            p.text(
+                tr.center(),
+                egui::Align2::CENTER_CENTER,
+                crate::i18n::tr(name),
+                egui::FontId::proportional(13.5),
+                if active { t.text } else { t.text_dim },
+            );
             if resp.clicked() {
                 app.ui.toolset_tab = name.into();
             }
@@ -200,7 +206,13 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
                         if collapsed { Icon::ChevronRight } else { Icon::ChevronDown },
                         false,
                     );
-                    pp.text(pos2(hr.left() + 22.0, hr.center().y), egui::Align2::LEFT_CENTER, *name, egui::FontId::proportional(12.5), t.text);
+                    pp.text(
+                        pos2(hr.left() + 22.0, hr.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::tr(name),
+                        egui::FontId::proportional(12.5),
+                        t.text,
+                    );
                     icons::paint(pp, Rect::from_center_size(pos2(hr.right() - 12.0, hr.center().y), vec2(11.0, 11.0)), Icon::Gear, false);
                     if hresp.clicked() {
                         toggle_group = Some(name.to_string());
@@ -214,7 +226,7 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
                                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                                 for (icon, cmd, tip) in large.iter() {
                                     ui.add_enabled_ui(command_known(cmd), |ui| {
-                                        if icons::button(ui, *icon, 40.0, tip, false).clicked() {
+                                        if icons::button(ui, *icon, 40.0, crate::i18n::tr(tip), false).clicked() {
                                             clicked = Some(cmd);
                                         }
                                     });
@@ -229,7 +241,7 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
                                 ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                                 for (icon, cmd, tip) in row.iter() {
                                     ui.add_enabled_ui(command_known(cmd), |ui| {
-                                        if icons::button(ui, *icon, 23.0, tip, false).clicked() {
+                                        if icons::button(ui, *icon, 23.0, crate::i18n::tr(tip), false).clicked() {
                                             clicked = Some(cmd);
                                         }
                                     });
@@ -275,7 +287,13 @@ pub const MODELING: &[(&str, &[Tool], &[Tool])] = &[
 fn section_header(ui: &mut egui::Ui, title: &str) -> Rect {
     let t = Tokens::get();
     let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-    ui.painter().text(pos2(hr.left() + 10.0, hr.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(14.0), t.text);
+    ui.painter().text(
+        pos2(hr.left() + 10.0, hr.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::tr(title),
+        egui::FontId::proportional(14.0),
+        t.text,
+    );
     hr
 }
 
@@ -421,11 +439,17 @@ fn layers_section(app: &mut CadApp, ui: &mut egui::Ui) {
         let w = ui.available_width() - 10.0;
         let (rect, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
         ui.painter().rect_filled(rect, 3.0, t.control);
-        ui.painter().text(pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, "Unsaved Layer State", crate::theme::body(), t.text);
+        ui.painter().text(
+            pos2(rect.left() + 8.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            crate::i18n::tr("Unsaved Layer State"),
+            crate::theme::body(),
+            t.text,
+        );
         icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), vec2(12.0, 12.0)), Icon::ChevronDown, false);
     });
     ui.add_space(4.0);
-    let label = if app.ui.show_layer_list { "Hide Layer List" } else { "Show Layer List" };
+    let label = crate::i18n::tr(if app.ui.show_layer_list { "Hide Layer List" } else { "Show Layer List" });
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(160.0, 20.0), Sense::click());
@@ -474,7 +498,13 @@ fn prop_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let t = Tokens::get();
     ui.horizontal(|ui| {
         let (lr, _) = ui.allocate_exact_size(vec2(118.0, 22.0), Sense::hover());
-        ui.painter().text(pos2(lr.right() - 6.0, lr.center().y), egui::Align2::RIGHT_CENTER, label, crate::theme::body(), t.text_dim);
+        ui.painter().text(
+            pos2(lr.right() - 6.0, lr.center().y),
+            egui::Align2::RIGHT_CENTER,
+            crate::i18n::tr(label),
+            crate::theme::body(),
+            t.text_dim,
+        );
         add(ui);
     });
 }
@@ -532,7 +562,7 @@ fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     // Selection type combo.
     let types: Vec<&'static str> = sel.iter().filter_map(|h| d.entity(*h).map(|e| e.kind.type_name())).collect();
     let header = match types.len() {
-        0 => "No selection".to_string(),
+        0 => crate::i18n::tr("No selection").to_string(),
         1 => types.first().map(|s| s.to_string()).unwrap_or_default(),
         n => {
             let first = types.first().copied().unwrap_or("");

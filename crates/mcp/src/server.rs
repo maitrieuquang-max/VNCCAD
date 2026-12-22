@@ -29,7 +29,9 @@ natural longitudinal profile and a cross section at each stake (metres); `duongd
 `tracdoc`/`tractuyen` with its design line from grade points `pvi` [[chainage, level, R?]…] (vertical curves R, T, P, \
 design levels, cut/fill at stakes; `tracdoc` and `tractuyen` take `pvi` too); `apmcn` then applies a typical \
 section (carriageway, shoulders, slopes, cut ditches) at every stake from the design line, redraws the cross sections \
-with cut/fill areas and adds the earthwork quantity table; `bangkl` makes the cut/fill quantity \
+with cut/fill areas and adds the earthwork quantity table; `danto` lays the profile, cross sections and quantity \
+table out on TCVN sheet layouts (frame, title block, locked viewports at scale) for `publish`; `xuatcoc` writes the stake table \
+(chainages, X/Y on the centre line, ground and design levels, cut/fill areas and volumes) to an .xlsx file; `bangkl` makes the cut/fill quantity \
 table; `vnstyles` makes the `VN` text style and `VN_1-<scale>` dimension styles (2.5 mm text and arrows on paper); \
 `khungten` inserts an A0–A4 sheet frame with a title block (attributes DU_AN, HANG_MUC, TEN_BAN_VE, SO_TO, \
 TONG_SO_TO, TY_LE, NGAY, DON_VI, THIET_KE, KIEM_TRA, CHU_TRI, CHU_NHIEM) scaled for the drawing and returns the \

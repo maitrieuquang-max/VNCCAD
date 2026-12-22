@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), `DANTO` (dàn trắc dọc, trắc ngang vào khung tên), `XUATCOC` (bảng cọc ra Excel), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -304,6 +304,39 @@ VNCCad lấy cao độ đường đỏ tại từng cọc, áp mặt cắt đi�
 - **Bảng khối lượng** đào đắp theo diện tích trung bình giữa hai cọc, đặt dưới các trắc ngang, có dòng tổng.
 
 Khối lượng chưa trừ bóc hữu cơ, vét bùn, đánh cấp, chưa tính khuôn đường riêng và hệ số đầm nén; cọc mà mái taluy chưa chạm đất trong bề rộng trắc ngang được báo trong cảnh báo (tăng `width`). Tham số qua Claude/MCP hoặc script: `alignment` / `alignmentLayer`, `terrain` / `terrainLayers`, `profile`, `carriageway`, `shoulder`, `verge`, `fillSlope`, `cutSlope`, `crossfall`, `vergeSlope`, `layers`, `ditch` ({depth, bottom}), `width`, `xscale`, `columns`, `sectionsOrigin`.
+
+## Dàn trắc dọc, trắc ngang vào khung tên: `DANTO`
+
+Lệnh `DANTO` (gõ tắt `XEPTO`; menu Draw > Road > Profile & Sections on Sheets) dùng sau `TRACTUYEN` (và `DUONGDO`, `APMCN` nếu có). Gõ `DANTO`, chọn khổ giấy (mặc định A3), nhập tên dự án và hạng mục cho khung tên.
+
+VNCCad tạo mỗi tờ một layout (tên `TD1-TD01`, `TD1-TN01`, `TD1-KL01`…) có khung và khung tên TCVN (`KHUNGTEN`, đơn vị thiết kế ghi Công ty Cổ phần Xây dựng Việt Nguyên), số tờ / tổng số tờ, tỷ lệ, tên bản vẽ theo lý trình:
+- **Trắc dọc** tỷ lệ của trắc dọc (1:1000/1:100): cắt theo lý trình tại cọc, cọc ở chỗ cắt lặp lại ở đầu tờ sau; tờ nào cũng có cột tên hàng của bảng số liệu.
+- **Trắc ngang** tỷ lệ 1:200: xếp theo thứ tự cọc, mỗi tờ bao nhiêu mặt cắt vừa thì xếp bấy nhiêu, không cắt đôi mặt cắt nào.
+- **Bảng khối lượng** (của `APMCN`): ngắt giữa các dòng, tờ sau lặp lại tiêu đề và hàng đầu bảng.
+
+Hình trong model không bị dịch chuyển: mỗi tờ nhìn vào model qua khung nhìn đã khóa tỷ lệ (lớp `KHUNG_NHIN`, không in), nên sửa trắc dọc hay chạy lại `APMCN` thì tờ cập nhật theo; chạy lại `DANTO` thì thay các tờ cũ. In tất cả ra một file PDF nhiều trang bằng `PUBLISH`. Bản vẽ quá cao so với khổ đã chọn thì VNCCad tự dùng khổ lớn hơn và báo lại. Tham số qua Claude/MCP hoặc script: `profile`, `size`, `parts` (`profile`, `sections`, `table`), `fields`, `prefix`.
+
+## Bảng cọc ra Excel: `XUATCOC`
+
+Lệnh `XUATCOC` (gõ tắt `BANGCOC`; menu Draw > Road > Stake Table to Excel...) xuất trắc dọc vẽ sau cùng ra file Excel (.xlsx): bản desktop hỏi chỗ lưu, bản web tải về.
+
+- **Sheet "Bảng cọc":** STT, tên cọc, lý trình (Km… và số mét), khoảng cách lẻ, cự ly cộng dồn, tọa độ X, Y của cọc trên tim tuyến, cao độ tự nhiên, cao độ thiết kế, đắp(+)/đào(−); có thêm F đào, F đắp khi đã chạy `APMCN`.
+- **Sheet "Khối lượng đào đắp":** bảng khối lượng của `APMCN`, số là số (cộng, lọc được trong Excel).
+
+Tọa độ lấy theo tim tuyến ở lớp `TIM_TUYEN` (không có lớp đó thì lệnh hỏi chọn tim tuyến, Enter để bỏ qua tọa độ). Số đọc lại từ hình trắc dọc nên lý trình làm tròn tới cm. Tham số qua Claude/MCP hoặc script: `profile`, `alignment` / `alignmentLayer`, `path`.
+
+## Hộp thoại nhập thông số cho lệnh sinh bản vẽ
+
+Gõ `MCNDH` (mặt cắt ngang điển hình), `VNCAU` (bố trí chung cầu), `THEPDAM` (cốt thép dầm) hoặc `THEPBE` (cốt thép bệ cọc), hay chọn trong menu Draw, VNCCad mở hộp thoại: các ô thông số chia nhóm, bên phải là hình xem trước vẽ lại ngay khi sửa số. Bấm **Vẽ vào bản vẽ** để vẽ (một lần Ctrl+Z bỏ được), **Mặc định** để về số mặc định. Số thập phân gõ dấu phẩy hay dấu chấm đều được; số ngoài giới hạn được đưa về giới hạn và báo dưới hình. Không cần trợ lý AI. Gõ `-MCNDH` (có dấu trừ) hoặc gọi qua script, Claude/MCP thì chạy thẳng không mở hộp thoại.
+
+## Giao diện tiếng Việt
+
+VNCCad mở bằng giao diện tiếng Việt: menu, bộ công cụ bên trái, chú thích nút trên thanh công cụ và thanh trạng thái, bảng Lớp và Thuộc tính, dòng lệnh. Đổi sang tiếng Anh (hoặc ngược lại) ở menu **Cửa sổ > Giao diện tiếng Việt / English**; lựa chọn được nhớ cho lần sau. Tên lệnh (LINE, TRACTUYEN…), lệnh tắt, script và LISP giữ nguyên. Một số hộp thoại cũ (Quản lý lớp, Thiết lập vẽ, Tùy chọn…) vẫn còn chữ tiếng Anh. Trên macOS, thanh menu hệ thống đổi ngôn ngữ sau khi mở lại VNCCad.
+
+## Tự lưu bản web, gom thông tin báo lỗi
+
+- **Tự lưu bản web** nay ghi vào IndexedDB của trình duyệt (chứa được bản vẽ hàng trăm MB) thay cho localStorage chỉ khoảng 5 MB; bản vẽ lớn trên web cũng được tự lưu mỗi phút. Bản tự lưu của bản cũ (trong localStorage) vẫn được đề nghị khôi phục một lần.
+- **Trợ giúp > Gom thông tin báo lỗi...** tạo một file `VNCCad-bao-loi.zip` gồm phiên bản, hệ điều hành, lịch sử dòng lệnh gần nhất và bản vẽ đang mở (DXF). Bản vẽ có thể là tài liệu nội bộ: chỉ gửi cho người phụ trách VNCCad.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

@@ -80,7 +80,7 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                         ui.painter().rect_filled(br, 3.0, t.control_hover.gamma_multiply(0.6));
                     }
                     icons::paint(ui.painter(), br.shrink(4.0), *icon, false);
-                    if resp.on_hover_text(*tip).clicked() {
+                    if resp.on_hover_text(crate::i18n::tr(tip)).clicked() {
                         clicked = Some(*cmd);
                     }
                     x += size + 6.0;
@@ -106,7 +106,7 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
         let plus = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
         let presp = ui.interact(plus, ui.id().with("tab+"), Sense::click());
         icons::paint(ui.painter(), plus.shrink(2.0), Icon::Plus, false);
-        if presp.on_hover_text("New Drawing").clicked() {
+        if presp.on_hover_text(crate::i18n::tr("New Drawing")).clicked() {
             app.start("new");
             app.ui.start_tab = false;
         }
@@ -186,7 +186,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             let br = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
             let resp = ui.interact(br, ui.id().with(("sb", tip)), Sense::click());
             icons::paint(&p, br.shrink(2.0), icon, false);
-            if resp.on_hover_text(tip).clicked() && icon == Icon::Plus {
+            if resp.on_hover_text(crate::i18n::tr(tip)).clicked() && icon == Icon::Plus {
                 let _ = app.run("layout.new", json!({}));
             }
             x += 22.0;
@@ -224,7 +224,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 let pr = Rect::from_min_size(pos2(x, r.top() + 5.0), vec2(16.0, 16.0));
                 let presp = ui.interact(pr, ui.id().with("layout_plus"), Sense::click());
                 icons::paint(&p, pr.shrink(2.0), Icon::Plus, false);
-                if presp.on_hover_text("New layout").clicked()
+                if presp.on_hover_text(crate::i18n::tr("New layout")).clicked()
                     && let Ok(v) = app.run("layout.new", json!({}))
                     && let Some(n) = v.get("name").and_then(serde_json::Value::as_str)
                 {
@@ -282,7 +282,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             let resp = ui.interact(br, ui.id().with("mspace_toggle"), Sense::click());
             p.rect_filled(br, 3.0, if resp.hovered() { t.control_hover } else { t.toggle_on.gamma_multiply(0.25) });
             p.text(br.center(), egui::Align2::CENTER_CENTER, label, crate::theme::small(), t.text);
-            if resp.on_hover_text("Switch between model space in a viewport and paper space").clicked() {
+            if resp.on_hover_text(crate::i18n::tr("Switch between model space in a viewport and paper space")).clicked() {
                 let _ = app.run(if model { "pspace" } else { "mspace" }, json!({}));
                 app.canvas.list = None;
             }
@@ -306,7 +306,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 // Re-tint the icon blue-ish by an underline.
                 p.hline(br.x_range().shrink(4.0), br.bottom() - 1.0, Stroke::new(1.5, t.toggle_on));
             }
-            if resp.on_hover_text(tip).clicked() {
+            if resp.on_hover_text(crate::i18n::tr(tip)).clicked() {
                 toggle_cmd = Some(cmd);
             }
             rx += size + 4.0;

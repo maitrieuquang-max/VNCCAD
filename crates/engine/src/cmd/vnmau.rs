@@ -121,7 +121,7 @@ fn run_vnstyles(s: &mut Session, p: &Value) -> Result<Value> {
 // --- sheet and title block ----------------------------------------------------------------------
 
 /// Sheet size in mm (landscape: width > height).
-fn sheet_size(size: &str) -> Option<(f64, f64)> {
+pub(crate) fn sheet_size(size: &str) -> Option<(f64, f64)> {
     match size.trim().to_ascii_uppercase().as_str() {
         "A0" => Some((1189.0, 841.0)),
         "A1" => Some((841.0, 594.0)),
@@ -234,6 +234,40 @@ fn sheet_entities(w: f64, h: f64, m: [f64; 4]) -> Vec<(EntityKind, u16)> {
     b.out
 }
 
+/// Room (paper mm) for each title block field, inside its cell.
+fn field_room(tag: &str) -> Option<f64> {
+    Some(match tag {
+        "DON_VI" => 66.0,
+        "TEN_BAN_VE" => 106.0,
+        "DU_AN" => 94.0,
+        "HANG_MUC" => 90.0,
+        "THIET_KE" | "KIEM_TRA" | "CHU_TRI" | "CHU_NHIEM" => 29.0,
+        "TY_LE" => 23.0,
+        "NGAY" => 24.0,
+        "MA_DU_AN" => 60.0,
+        _ => return None,
+    })
+}
+
+/// Narrow, then shrink, a field's text so that it stays inside its cell (`k` drawing units per
+/// paper mm): long company names and sheet titles no longer run over the frame.
+pub(crate) fn fit_attribs(attribs: &mut [Attrib], k: f64) {
+    for a in attribs.iter_mut() {
+        let Some(room) = field_room(&a.tag).map(|r| r * k) else { continue };
+        let t = &mut a.text;
+        let w = cadcraft_fonts::line_width(&t.value, t.height, t.width_factor);
+        if !(w.is_finite() && w > room && room > 0.0 && t.width_factor > 0.0) {
+            continue;
+        }
+        let wf = (t.width_factor * room / w).max(0.7);
+        let w2 = cadcraft_fonts::line_width(&t.value, t.height, wf);
+        if w2 > room && w2 > 0.0 {
+            t.height *= room / w2;
+        }
+        t.width_factor = wf;
+    }
+}
+
 fn run_khungten(s: &mut Session, p: &Value) -> Result<Value> {
     let size = str_param(p, "size").unwrap_or("A3").trim().to_ascii_uppercase();
     let (lw, lh) = sheet_size(&size).ok_or_else(|| bad("khungten", format!("khổ giấy \"{size}\" không có (A0, A1, A2, A3, A4)")))?;
@@ -312,7 +346,12 @@ fn run_khungten(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let handle = super::blocks::insert(s, &name, at, k, 0.0, &vals)?;
     let d = s.doc_mut()?;
-    d.modify_entity(handle, |e| e.common.layer = "KHUNG_TEN".into())?;
+    d.modify_entity(handle, |e| {
+        e.common.layer = "KHUNG_TEN".into();
+        if let EntityKind::Insert(ins) = &mut e.kind {
+            fit_attribs(&mut ins.attribs, k);
+        }
+    })?;
     let sheet = [[at.x, at.y], [at.x + w * k, at.y + h * k]];
     let area = [[at.x + m[0] * k, at.y + (m[3] + TB_H) * k], [at.x + (w - m[1]) * k, at.y + (h - m[2]) * k]];
     s.echo(format!("Đã chèn khung bản vẽ {size} {} tỷ lệ 1:{scale} (block {name}).", if portrait { "đứng" } else { "ngang" }));

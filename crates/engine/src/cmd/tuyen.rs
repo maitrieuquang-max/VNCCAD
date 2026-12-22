@@ -93,7 +93,7 @@ impl Alignment {
         self.dist.last().copied().unwrap_or(0.0)
     }
 
-    fn from_entity(e: &Entity, reverse: bool) -> Option<Alignment> {
+    pub(crate) fn from_entity(e: &Entity, reverse: bool) -> Option<Alignment> {
         let segs: Vec<Segment> = match &e.kind {
             EntityKind::LwPolyline(p) => Polyline { vertices: p.vertices.clone(), closed: p.closed }.segments(),
             EntityKind::Line(_) | EntityKind::Arc(_) | EntityKind::Polyline3d(_) => {

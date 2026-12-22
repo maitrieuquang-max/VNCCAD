@@ -215,7 +215,7 @@ pub(crate) fn register_sections(s: &mut Session, handles: Vec<Handle>, origin: V
 }
 
 /// (group, origin, scale, columns) of the sections recorded for `profile`.
-fn sections_of(s: &Session, profile: &str) -> Option<(Group, Vec2, f64, u64)> {
+pub(crate) fn sections_of(s: &Session, profile: &str) -> Option<(Group, Vec2, f64, u64)> {
     let d = s.doc().ok()?;
     d.groups.iter().rev().find_map(|g| {
         let mut it = g.description.splitn(6, ';');

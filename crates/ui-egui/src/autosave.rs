@@ -45,6 +45,9 @@ pub struct AutosaveStore {
     pub get: Box<dyn Fn(&str) -> Option<Vec<u8>>>,
     /// Delete the autosave stored under `key`.
     pub remove: Box<dyn Fn(&str)>,
+    /// VNCCad: for a store that loads in the background (IndexedDB on the web): true once
+    /// `list` and `get` see what an earlier run left. `None` = ready at once.
+    pub ready: Option<Box<dyn Fn() -> bool>>,
 }
 
 /// Per-app autosave bookkeeping.
@@ -68,6 +71,9 @@ fn key(store: &AutosaveStore, uid: u64) -> String {
 pub fn tick(app: &mut CadApp, now: f64) {
     let Some(store) = app.services.autosave.as_ref() else { return };
     if !app.autosave.started {
+        if store.ready.as_ref().is_some_and(|r| !r()) {
+            return;
+        }
         app.autosave.started = true;
         app.autosave.last_check = now;
         let prefix = format!("{}-", store.run_tag);

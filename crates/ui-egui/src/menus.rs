@@ -29,6 +29,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.toggle.menubar", "In-window Menu Bar", &["Window", "In-window Menu Bar"], None),
     ("ui.hidepalettes", "Hide Palettes", &["Window", "Hide Palettes"], None),
     ("ui.resetpalettes", "Reset Palettes", &["Window", "Reset Palettes"], None),
+    ("ui.language", "Giao diện tiếng Việt / English", &["Window", "Giao diện tiếng Việt / English"], None),
+    ("ui.bugreport", "Gom thông tin báo lỗi...", &["Help", "Gom thông tin báo lỗi..."], None),
     ("ui.start", "Start", &["Window", "Start"], None),
     ("ui.dialog.layers", "Layer Properties Manager", &["Window", "Layers"], None),
     ("ui.dialog.blocks", "Blocks", &["Window", "Blocks"], None),
@@ -112,6 +114,26 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
                 Some(p) => app.open_path(&p),
                 None => app.session.audit_next_open = false,
             }
+            Ok(Value::Null)
+        }
+        // VNCCad: one zip with what a bug report needs (version, system, the command line history
+        // and the current drawing as DXF), saved where the user picks / downloaded on the web.
+        "ui.bugreport" => {
+            let (name, bytes, msg) = bug_report(app);
+            let data = cadcraft_engine::cmd::file::base64_encode(&bytes);
+            return run_ui_command(app, "ui.savebytes", &json!({ "name": name, "data": data, "message": msg }));
+        }
+        // VNCCad: switch the interface between Vietnamese and English (saved for next time).
+        "ui.language" => {
+            let vi = match params.get("vi").and_then(Value::as_bool) {
+                Some(v) => v,
+                None => !crate::i18n::is_vietnamese(),
+            };
+            crate::i18n::set_vietnamese(vi);
+            if let Some(set) = app.services.prefs_set.as_ref() {
+                set(crate::i18n::PREF, if vi { "vi" } else { "en" });
+            }
+            app.session.echo(if vi { "Giao diện: tiếng Việt." } else { "Interface: English." });
             Ok(Value::Null)
         }
         // VNCCad: bytes made by a command (EXPORTKMZ): a download on the web, a save dialog on
@@ -452,6 +474,39 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
     Some(r)
 }
 
+/// The bug report bundle: (file name, zip bytes, message).
+pub fn bug_report(app: &CadApp) -> (String, Vec<u8>, String) {
+    let s = &app.session;
+    let mut info = String::new();
+    info.push_str(&format!("VNCCad {} (bản dựng {})\n", env!("CARGO_PKG_VERSION"), option_env!("CADCRAFT_BUILD_SHA").unwrap_or("dev")));
+    info.push_str(&format!("Hệ điều hành: {} {}\n", std::env::consts::OS, std::env::consts::ARCH));
+    info.push_str(&format!("Giao diện: {}\n", if crate::i18n::is_vietnamese() { "tiếng Việt" } else { "English" }));
+    info.push_str(&format!("Số bản vẽ đang mở: {}\n", s.docs.len()));
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Ok(st) = s.state() {
+        info.push_str(&format!("Bản vẽ hiện tại: {} ({} đối tượng)\n", st.title, st.doc.model.len()));
+        if let Some(io) = cadcraft_engine::cmd::file::io()
+            && let Ok(b) = (io.write)(&st.doc, "ban-ve.dxf")
+        {
+            files.push(("ban-ve.dxf".into(), b));
+        }
+    }
+    info.push_str("\nHãy ghi thêm: đang làm gì, bấm gì, thấy gì, mong đợi gì.\n\n--- Dòng lệnh (gần nhất) ---\n");
+    let from = s.log.len().saturating_sub(500);
+    for l in s.log.iter().skip(from) {
+        info.push_str(l);
+        info.push('\n');
+    }
+    files.insert(0, ("thong-tin.txt".into(), info.into_bytes()));
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let zip = cadcraft_io::kml::zip_files(&refs);
+    let msg = format!(
+        "Đã gom thông tin báo lỗi ({} KB): phiên bản, hệ điều hành, lịch sử dòng lệnh và bản vẽ hiện tại. Bản vẽ có thể là tài liệu nội bộ: chỉ gửi cho người phụ trách VNCCad.",
+        zip.len().div_ceil(1024)
+    );
+    ("VNCCad-bao-loi.zip".into(), zip, msg)
+}
+
 /// A menu entry.
 #[derive(Clone, Debug)]
 pub enum Entry {
@@ -498,6 +553,20 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         if !menu.is_empty() {
             add(menu, label, id, *sc, true);
         }
+    }
+    // VNCCad: labels in the interface language (ids unchanged).
+    fn translate(e: &mut Entry) {
+        match e {
+            Entry::Item { label, .. } => *label = crate::i18n::tr(label).to_string(),
+            Entry::Sub { label, children } => {
+                *label = crate::i18n::tr(label).to_string();
+                children.iter_mut().for_each(translate);
+            }
+        }
+    }
+    for (name, entries) in out.iter_mut() {
+        *name = crate::i18n::tr(name).to_string();
+        entries.iter_mut().for_each(translate);
     }
     out
 }
@@ -635,5 +704,20 @@ pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
         } else {
             activate(app, id);
         }
+    }
+}
+
+#[cfg(test)]
+mod bug_report_tests {
+    #[test]
+    fn bundle_has_info_and_drawing() {
+        let mut app = crate::CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        let _ = app.session.execute("line", &serde_json::json!({ "points": [[0, 0], [10, 0]] }));
+        app.session.echo("LINE");
+        let (name, zip, msg) = super::bug_report(&app);
+        assert!(name.ends_with(".zip") && msg.contains("KB"));
+        assert_eq!(zip.get(..2), Some(&b"PK"[..]));
+        let count = zip.windows(4).filter(|w| *w == [0x50, 0x4b, 0x01, 0x02]).count();
+        assert!(count >= 1);
     }
 }

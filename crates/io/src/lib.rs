@@ -11,6 +11,7 @@ pub mod kml;
 pub mod pdf;
 pub mod raster;
 pub mod svg;
+pub mod xlsx;
 
 use cadcraft_doc::{Drawing, Space};
 

@@ -26,6 +26,8 @@ pub struct VState {
     /// VNCCad: PURGE and OPTIONS dialogs.
     pub purge: Option<crate::opts::PurgeDlg>,
     pub options: Option<crate::opts::OptionsDlg>,
+    /// VNCCad: the parameter dialog of a drawing generator (MCNDH, VNCAU, THEPDAM, THEPBE).
+    pub form: Option<crate::forms::FormDlg>,
     /// VNCCad: the DWG version chosen in OPTIONS for saving, and the drawings it was applied to.
     pub dwg_default: Option<String>,
     dwg_applied: std::collections::HashSet<u64>,
@@ -56,6 +58,7 @@ pub fn route(app: &mut CadApp, id: &str) -> Option<Result<Value, String>> {
         "mleaderstyle" if has_doc => app.vd.mls = Some(MlsDlg::load(app, None)),
         "purge" if has_doc => app.vd.purge = Some(crate::opts::PurgeDlg::load(app)),
         "options" => app.vd.options = Some(crate::opts::OptionsDlg::load(app)),
+        r if has_doc && cadcraft_engine::cmd::forms::form(r).is_some() => app.vd.form = crate::forms::FormDlg::new(r),
         _ => return None,
     }
     Some(Ok(Value::Null))
@@ -85,6 +88,9 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     if !app.vd.aliases_loaded {
         app.vd.aliases_loaded = true;
         load_aliases(app);
+        // VNCCad: the interface language chosen last time (Vietnamese unless English was picked).
+        let lang = app.services.prefs_get.as_ref().and_then(|g| g(crate::i18n::PREF));
+        crate::i18n::set_vietnamese(lang.as_deref() != Some("en"));
         crate::opts::load_saved(app);
     }
     // VNCCad: the DWG version chosen in OPTIONS applies to every drawing, once.
@@ -107,6 +113,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     mls_dialog(app, ctx);
     crate::opts::purge_dialog(app, ctx);
     crate::opts::options_dialog(app, ctx);
+    crate::forms::dialog(app, ctx);
 }
 
 fn run_echo(app: &mut CadApp, id: &str, p: Value) -> bool {
