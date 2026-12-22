@@ -98,5 +98,6 @@ pub fn store() -> Option<AutosaveStore> {
                 let _ = std::fs::remove_file(d4.join(format!("{key}.json")));
             }
         }),
+        ready: None,
     })
 }

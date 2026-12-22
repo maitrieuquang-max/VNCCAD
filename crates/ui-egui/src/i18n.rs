@@ -512,6 +512,7 @@ const VI: &[(&str, &str)] = &[
     // Command line.
     ("Type a command", "Gõ lệnh"),
     ("Giao diện tiếng Việt / English", "Giao diện tiếng Việt / English"),
+    ("Gom thông tin báo lỗi...", "Gom thông tin báo lỗi..."),
 ];
 
 #[cfg(test)]

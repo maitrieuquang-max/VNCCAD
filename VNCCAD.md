@@ -333,6 +333,11 @@ Gõ `MCNDH` (mặt cắt ngang điển hình), `VNCAU` (bố trí chung cầu), 
 
 VNCCad mở bằng giao diện tiếng Việt: menu, bộ công cụ bên trái, chú thích nút trên thanh công cụ và thanh trạng thái, bảng Lớp và Thuộc tính, dòng lệnh. Đổi sang tiếng Anh (hoặc ngược lại) ở menu **Cửa sổ > Giao diện tiếng Việt / English**; lựa chọn được nhớ cho lần sau. Tên lệnh (LINE, TRACTUYEN…), lệnh tắt, script và LISP giữ nguyên. Một số hộp thoại cũ (Quản lý lớp, Thiết lập vẽ, Tùy chọn…) vẫn còn chữ tiếng Anh. Trên macOS, thanh menu hệ thống đổi ngôn ngữ sau khi mở lại VNCCad.
 
+## Tự lưu bản web, gom thông tin báo lỗi
+
+- **Tự lưu bản web** nay ghi vào IndexedDB của trình duyệt (chứa được bản vẽ hàng trăm MB) thay cho localStorage chỉ khoảng 5 MB; bản vẽ lớn trên web cũng được tự lưu mỗi phút. Bản tự lưu của bản cũ (trong localStorage) vẫn được đề nghị khôi phục một lần.
+- **Trợ giúp > Gom thông tin báo lỗi...** tạo một file `VNCCad-bao-loi.zip` gồm phiên bản, hệ điều hành, lịch sử dòng lệnh gần nhất và bản vẽ đang mở (DXF). Bản vẽ có thể là tài liệu nội bộ: chỉ gửi cho người phụ trách VNCCad.
+
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 
 | Lệnh | Cách dùng |
