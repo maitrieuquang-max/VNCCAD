@@ -42,6 +42,7 @@ pub mod sinh_cau;
 pub mod sinh_thep;
 mod sketch;
 mod table;
+pub mod tuyen;
 pub mod ucs;
 mod utility;
 mod view;
@@ -201,6 +202,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(raster::specs());
         v.extend(xref::specs());
         v.extend(road::specs());
+        v.extend(tuyen::specs());
         v.extend(vnmau::specs());
         v.extend(sinh::specs());
         v.extend(sinh_cau::specs());

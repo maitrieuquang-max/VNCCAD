@@ -51,6 +51,7 @@ const GENERATORS: &[(&str, &str)] = &[
     ("thepbe", "Vẽ cốt thép bệ cọc"),
     ("bangthep", "Lập bảng thống kê thép"),
     ("tracdoc", "Vẽ trắc dọc"),
+    ("tractuyen", "Vẽ trắc dọc, trắc ngang theo tuyến trên bình đồ"),
 ];
 
 /// Commands an AI may never run from the chat: files, printing, scripts, LISP, the window.
@@ -236,6 +237,21 @@ fn generator_defs() -> Vec<ToolDef> {
                 "title": text("Tên bản vẽ")
             })),
         },
+        ToolDef {
+            name: "tractuyen",
+            description: "Từ bình đồ có đường đồng mức (có cao độ) hoặc điểm/chữ cao độ và tim tuyến đã kẻ, dựng mặt địa hình, rải cọc (Km, H, cọc chi tiết, TĐ/P/TC, cọc địa hình), vẽ trắc dọc tự nhiên và trắc ngang tại từng cọc. Đơn vị: m. Tìm handle tim tuyến bằng query_entities (thường ở lớp TIM_TUYEN).",
+            schema: json!({"type": "object", "properties": {
+                "alignment": text("Handle của tim tuyến (polyline, line, cung)"),
+                "terrain": {"type": "array", "items": {"type": "string"}, "description": "Handle các đường đồng mức, điểm cao độ; bỏ trống = cả bản vẽ"},
+                "interval": num("Khoảng cách cọc chi tiết (m), mặc định 20"),
+                "width": num("Bề rộng trắc ngang mỗi bên tim (m), mặc định 20"),
+                "startChainage": num("Lý trình điểm đầu (m), mặc định 0"),
+                "hscale": int("Tỷ lệ ngang trắc dọc 1:n, mặc định 1000"),
+                "vscale": int("Tỷ lệ đứng trắc dọc 1:n, mặc định 100"),
+                "xscale": int("Tỷ lệ trắc ngang 1:n, mặc định 200"),
+                "columns": int("Số cột trắc ngang, mặc định 4")
+            }, "required": ["alignment"]}),
+        },
     ]
 }
 
@@ -378,7 +394,7 @@ pub fn system_prompt(compact: bool) -> String {
     let mut s = String::from(
         "Bạn là trợ lý vẽ kỹ thuật trong VNCCad, phần mềm CAD của kỹ sư cầu đường Việt Nam. \
 Luôn trả lời bằng tiếng Việt, ngắn gọn, đúng thuật ngữ ngành.\n\
-- Khi người dùng muốn vẽ mặt cắt ngang, bố trí chung cầu, cốt thép dầm, cốt thép bệ, bảng thống kê thép hay trắc dọc, hãy gọi đúng công cụ sinh bản vẽ (mcndh, vncau, thepdam, thepbe, bangthep, tracdoc) thay vì vẽ từng nét.\n\
+- Khi người dùng muốn vẽ mặt cắt ngang, bố trí chung cầu, cốt thép dầm, cốt thép bệ, bảng thống kê thép hay trắc dọc, hãy gọi đúng công cụ sinh bản vẽ (mcndh, vncau, thepdam, thepbe, bangthep, tracdoc; trắc dọc/trắc ngang từ bình đồ có tim tuyến: tractuyen) thay vì vẽ từng nét.\n\
 - Chỉ điền tham số người dùng nói hoặc suy ra chắc chắn; phần còn lại để mặc định. Sau khi vẽ, nói rõ đã vẽ gì, các giả thiết đã dùng và số liệu công cụ trả về (diện tích, khối lượng thép…). Không bịa kết quả.\n\
 - Đơn vị: đường và cầu tính bằng mét; cốt thép tính bằng milimét.\n\
 - Nếu bản vẽ đã có đối tượng, gọi drawing_info trước rồi đặt origin của bản vẽ mới sang phải phạm vi cũ để không chồng lên nhau.\n\
