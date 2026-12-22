@@ -233,14 +233,18 @@ impl Gen {
     }
     /// Add everything to the active space, creating the layers used.
     pub(crate) fn commit(self, s: &mut Session) -> Result<usize> {
+        self.commit_handles(s).map(|h| h.len())
+    }
+    /// Like `commit`, returning the handles of what was added.
+    pub(crate) fn commit_handles(self, s: &mut Session) -> Result<Vec<cadcraft_doc::Handle>> {
         let space = s.space();
         let d = s.doc_mut()?;
         add_layers(d, &ROAD_LAYERS);
-        let n = self.out.len();
+        let mut hs = Vec::with_capacity(self.out.len());
         for (layer, kind) in self.out {
-            d.add(&space, Common { layer, ..Common::default() }, kind).map_err(|e| bad("road", e.to_string()))?;
+            hs.push(d.add(&space, Common { layer, ..Common::default() }, kind).map_err(|e| bad("road", e.to_string()))?);
         }
-        Ok(n)
+        Ok(hs)
     }
 }
 
@@ -284,10 +288,10 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("tracdoc", "cần ít nhất 2 cọc: Tên cọc, Lý trình, Cao độ TN, Cao độ TK"));
     }
     let mut g = Gen::default();
-    let r = draw_profile(&mut g, s, &st, p);
-    let n = g.commit(s)?;
-    let mut r = r;
-    r["entities"] = json!(n);
+    let mut r = draw_profile(&mut g, s, &st, p);
+    let hs = g.commit_handles(s)?;
+    r["entities"] = json!(hs.len());
+    r["profile"] = json!(super::duongdo::register_profile(s, hs, &r)?);
     Ok(r)
 }
 
@@ -295,13 +299,25 @@ fn run_tracdoc(s: &mut Session, p: &Value) -> Result<Value> {
 /// the data band shows the natural ground only (tên cọc, cao độ tự nhiên, khoảng cách lẻ,
 /// khoảng cách cộng dồn, lý trình).
 pub(crate) fn draw_profile(g: &mut Gen, s: &Session, st: &[Stake], p: &Value) -> Value {
+    use super::duongdo::{check, design_level, design_points, draw_design, parse_pvi, vcurves};
+    // A design line given as grade points replaces the design column.
+    let pv = parse_pvi(p);
+    let curves = vcurves(&pv);
+    let with_pvi: Vec<Stake>;
+    let st: &[Stake] = if pv.len() >= 2 {
+        with_pvi = st.iter().map(|k| Stake { design: design_level(&pv, &curves, k.ch), ..k.clone() }).collect();
+        &with_pvi
+    } else {
+        st
+    };
     let hscale = p.get("hscale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(1000.0);
     let vscale = p.get("vscale").and_then(Value::as_f64).filter(|x| *x > 0.0).unwrap_or(100.0);
     let k = hscale / 1000.0; // drawing metres per millimetre of paper
     let ex = hscale / vscale; // vertical exaggeration
     let o = origin(p, s);
-    let zmin = st.iter().map(|x| x.ground.min(x.design.unwrap_or(x.ground))).fold(f64::MAX, f64::min);
-    let zmax = st.iter().map(|x| x.ground.max(x.design.unwrap_or(x.ground))).fold(f64::MIN, f64::max);
+    let dz = design_points(&pv, &curves);
+    let zmin = st.iter().map(|x| x.ground.min(x.design.unwrap_or(x.ground))).chain(dz.iter().map(|q| q.1)).fold(f64::MAX, f64::min);
+    let zmax = st.iter().map(|x| x.ground.max(x.design.unwrap_or(x.ground))).chain(dz.iter().map(|q| q.1)).fold(f64::MIN, f64::max);
     let datum = p.get("datum").and_then(Value::as_f64).unwrap_or_else(|| (zmin - 2.0).floor());
     let ch0 = st.first().map_or(0.0, |x| x.ch);
     let x = |ch: f64| o.x + (ch - ch0);
@@ -311,7 +327,13 @@ pub(crate) fn draw_profile(g: &mut Gen, s: &Session, st: &[Stake], p: &Value) ->
     // Data band rows (label, height in paper mm); values are written up along each stake line.
     // Grades of the design line: runs of equal slope between grade breaks (chainage, chainage, %).
     let design_pts: Vec<(f64, f64)> = st.iter().filter_map(|sk| sk.design.map(|z| (sk.ch, z))).collect();
-    let grades = grade_runs(&design_pts);
+    let grades = if pv.len() >= 2 {
+        // Grades of the tangents between grade points.
+        let pts: Vec<(f64, f64)> = pv.iter().map(|q| (q.ch, q.z)).collect();
+        grade_runs(&pts)
+    } else {
+        grade_runs(&design_pts)
+    };
     let slope_band = p.get("slopeBand").and_then(Value::as_bool).unwrap_or(true) && !grades.is_empty();
     let natural = st.iter().all(|x| x.design.is_none());
     // Row ids, in band order.
@@ -421,15 +443,23 @@ pub(crate) fn draw_profile(g: &mut Gen, s: &Session, st: &[Stake], p: &Value) ->
     // Ground and design lines.
     let ground: Vec<Vec2> = st.iter().map(|sk| Vec2::new(x(sk.ch), y(sk.ground))).collect();
     g.pline("TRAC_DOC_TN", &ground, false);
-    let design: Vec<Vec2> = st.iter().filter_map(|sk| sk.design.map(|z| Vec2::new(x(sk.ch), y(z)))).collect();
-    g.pline("TRAC_DOC_TK", &design, false);
+    if pv.len() >= 2 {
+        // Highest ground between two chainages, for placing the curve marks.
+        let ground_max = |a: f64, b: f64| st.iter().filter(|q| q.ch >= a - 1e-6 && q.ch <= b + 1e-6).map(|q| q.ground).fold(f64::MIN, f64::max);
+        draw_design(g, &pv, &curves, &ground_max, &x, &y, k);
+    } else {
+        let design: Vec<Vec2> = st.iter().filter_map(|sk| sk.design.map(|z| Vec2::new(x(sk.ch), y(z)))).collect();
+        g.pline("TRAC_DOC_TK", &design, false);
+    }
     // Datum line and title.
     g.line("BANG_SO_LIEU", Vec2::new(o.x, o.y), Vec2::new(x_end, o.y));
     let title = str_param(p, "title").unwrap_or(if natural { "TRẮC DỌC TỰ NHIÊN" } else { "TRẮC DỌC TUYẾN" });
-    g.text("CHU", Vec2::new((o.x + x_end) / 2.0, y(zmax) + 12.0 * k), 5.0 * k, title, 0.0, HAlign::Center, VAlign::Bottom);
+    // Leave room above the highest point for the vertical curve marks.
+    let lift = if curves.is_empty() { 0.0 } else { 18.0 * k };
+    g.text("CHU", Vec2::new((o.x + x_end) / 2.0, y(zmax) + lift + 12.0 * k), 5.0 * k, title, 0.0, HAlign::Center, VAlign::Bottom);
     g.text(
         "CHU",
-        Vec2::new((o.x + x_end) / 2.0, y(zmax) + 6.0 * k),
+        Vec2::new((o.x + x_end) / 2.0, y(zmax) + lift + 6.0 * k),
         th,
         &format!("Tỷ lệ: ngang 1/{hscale:.0}, đứng 1/{vscale:.0}"),
         0.0,
@@ -439,9 +469,31 @@ pub(crate) fn draw_profile(g: &mut Gen, s: &Session, st: &[Stake], p: &Value) ->
     let length = st.last().map_or(0.0, |l| l.ch) - ch0;
     let msg = format!("Đã vẽ trắc dọc {} cọc, dài {:.2} m (MSS {datum:.2}).", st.len(), length);
     let grades: Vec<Value> = grades.iter().map(|(a, z, g)| json!({ "from": a, "to": z, "grade": g, "length": z - a })).collect();
-    let top = y(zmax) + 12.0 * k + 5.0 * k;
+    let top = y(zmax) + lift + 12.0 * k + 5.0 * k;
+    let levels: Vec<Value> = st
+        .iter()
+        .filter_map(|q| {
+            let z = q.design?;
+            let d = z - q.ground;
+            Some(json!({ "name": q.name, "chainage": q.ch, "ground": q.ground, "design": z, "fill": d.max(0.0), "cut": (-d).max(0.0) }))
+        })
+        .collect();
+    let vc: Vec<Value> = curves
+        .iter()
+        .map(|c| json!({ "chainage": c.pvi.ch, "level": c.pvi.z, "R": c.pvi.r, "T": c.t, "P": c.p, "start": c.start, "end": c.end, "kind": if c.crest { "loi" } else { "lom" } }))
+        .collect();
+    let warnings = check(&pv, &curves);
+    let mut msg = msg;
+    if pv.len() >= 2 {
+        msg = format!("{} Đường đỏ {} đỉnh, {} đường cong đứng.", msg.trim_end(), pv.len(), curves.len());
+        for w in &warnings {
+            msg.push_str(&format!(" Lưu ý: {w}."));
+        }
+    }
     json!({
         "stakes": st.len(), "length": length, "datum": datum, "grades": grades, "message": msg,
+        "origin": [o.x, o.y], "ch0": ch0, "hscale": hscale, "vscale": vscale, "title": title,
+        "designLevels": levels, "curves": vc, "warnings": warnings,
         "bounds": [[o.x - label_w, band_bottom], [x_end, top]],
     })
 }

@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ, xem mục riêng) | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -275,7 +275,21 @@ Kết quả (một lần Ctrl+Z bỏ hết):
 - **Trắc dọc tự nhiên** (tỷ lệ ngang 1/1000, đứng 1/100), bảng số liệu: Tên cọc, Cao độ tự nhiên, Khoảng cách lẻ, Cự ly cộng dồn, Lý trình.
 - **Trắc ngang** tại từng cọc (tỷ lệ 1/200, 4 cột), bảng Cao độ TN và Khoảng cách; điểm cách nhau dưới 3,5 mm trên giấy được bỏ bớt để chữ không chồng.
 
-Tham số dùng qua Claude/MCP hoặc script: `interval`, `width` (hoặc `left`, `right`), `startChainage`, `reverse`, `hscale`, `vscale`, `xscale`, `planScale`, `columns`, `terrainTol`, `textElevations` (`auto`/`true`/`false`), `curveStakes`, `terrainStakes`, `marks`, `sectionLines`, `profile`, `sections`, `origin`, `sectionsOrigin`. Bản vẽ tính theo mét (tọa độ VN-2000 hoặc tọa độ giả định). Ở đỉnh đồi hoặc đáy trũng chỉ có đường đồng mức, mặt địa hình phẳng bằng cao độ đường đồng mức trong cùng; đo thêm điểm cao độ đỉnh để chính xác. Trắc dọc từ TRACTUYEN chưa có đường đỏ thiết kế; muốn thêm cao độ thiết kế thì lấy bảng cọc trả về, điền cột TK rồi vẽ lại bằng `TRACDOC`.
+Tham số dùng qua Claude/MCP hoặc script: `interval`, `width` (hoặc `left`, `right`), `startChainage`, `reverse`, `hscale`, `vscale`, `xscale`, `planScale`, `columns`, `terrainTol`, `textElevations` (`auto`/`true`/`false`), `curveStakes`, `terrainStakes`, `marks`, `sectionLines`, `profile`, `sections`, `origin`, `sectionsOrigin`. Bản vẽ tính theo mét (tọa độ VN-2000 hoặc tọa độ giả định). Ở đỉnh đồi hoặc đáy trũng chỉ có đường đồng mức, mặt địa hình phẳng bằng cao độ đường đồng mức trong cùng; đo thêm điểm cao độ đỉnh để chính xác. Đường đỏ thiết kế thêm bằng lệnh `DUONGDO` (mục dưới).
+
+## Đường đỏ thiết kế trên trắc dọc: `DUONGDO`
+
+Lệnh `DUONGDO` (gõ tắt `KEDD`; menu Draw > Road > Profile Design Line) thêm đường đỏ vào trắc dọc đã vẽ bằng `TRACTUYEN` hoặc `TRACDOC`.
+
+1. Dùng `PLINE` kẻ đường đỏ ngay trên hình trắc dọc, mỗi đỉnh là một điểm đổi dốc (như kẻ trên giấy). Lý trình và cao độ đỉnh lấy theo vị trí điểm bấm trên trắc dọc.
+2. Gõ `DUONGDO`, chọn polyline vừa kẻ, nhập bán kính đường cong đứng lồi (mặc định 4000 m) và lõm (mặc định 1500 m); nhập 0 nếu không bố trí đường cong.
+
+VNCCad vẽ lại trắc dọc tại chỗ (một lần Ctrl+Z trở về như cũ), polyline kẻ tay được xóa:
+- **Đường đỏ** (lớp `TRAC_DOC_TK`) với đường cong đứng parabol: T = R·|i₂ − i₁| / 2, P = T² / 2R; trên mỗi đường cong ghi "Lồi/Lõm R = …", "T = …   P = …" (lớp `KICH_THUOC` và `CHU`).
+- **Bảng số liệu** đủ hàng: Tên cọc, Cao độ thiết kế, Cao độ tự nhiên, Đắp(+)/Đào(−), Khoảng cách lẻ, Cự ly cộng dồn, Lý trình, Độ dốc dọc / Chiều dài.
+- Cảnh báo khi hai đường cong đứng chồng lên nhau hoặc đường cong vượt ra ngoài đầu tuyến.
+
+Muốn đỉnh có cao độ đúng số chẵn, nhập trực tiếp: `TRACTUYEN` và `TRACDOC` nhận tham số `pvi` = [[lý trình, cao độ, R]…] (qua Claude/MCP hoặc script), `DUONGDO` cũng nhận `pvi` thay cho polyline. Kẻ lại đường đỏ mới rồi chạy `DUONGDO` lần nữa để sửa. Mỗi trắc dọc được ghi nhớ trong một nhóm (GROUP) `VNCCAD_TD<n>` lưu cùng file DXF.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

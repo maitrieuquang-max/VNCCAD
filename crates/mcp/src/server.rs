@@ -25,7 +25,9 @@ Engineering tools: `vnlayers` makes the TCVN 8-20:2002 road/bridge layer set; `t
 profile and `tracngang` cross sections from stake tables pasted as text; `tractuyen` builds a ground surface (TIN) \
 from the plan's contours (elevation/Z), survey points or spot-height numbers and, from a centre line drawn on the plan \
 (handle of a polyline/line/arc), sets out the stakes (Km, H, detail stakes, TĐ/P/TC, terrain stakes) and draws the \
-natural longitudinal profile and a cross section at each stake (metres); `bangkl` makes the cut/fill quantity \
+natural longitudinal profile and a cross section at each stake (metres); `duongdo` redraws a profile made by \
+`tracdoc`/`tractuyen` with its design line from grade points `pvi` [[chainage, level, R?]…] (vertical curves R, T, P, \
+design levels, cut/fill at stakes; `tracdoc` and `tractuyen` take `pvi` too); `bangkl` makes the cut/fill quantity \
 table; `vnstyles` makes the `VN` text style and `VN_1-<scale>` dimension styles (2.5 mm text and arrows on paper); \
 `khungten` inserts an A0–A4 sheet frame with a title block (attributes DU_AN, HANG_MUC, TEN_BAN_VE, SO_TO, \
 TONG_SO_TO, TY_LE, NGAY, DON_VI, THIET_KE, KIEM_TRA, CHU_TRI, CHU_NHIEM) scaled for the drawing and returns the \

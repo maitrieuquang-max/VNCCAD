@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
                  terrain?: [handles] (contours = polylines with elevation, 3D polylines, lines with Z; spot heights = points/blocks with Z or numeric texts; default: every object of the current space) | terrainLayers?: [names], \
                  interval?: 20 m (detail stakes), width?: 20 m (cross-section width each side) | left?, right?, startChainage?: 0, reverse?: false, \
                  curveStakes?: true (TĐ, P, TC), terrainStakes?: true, terrainTol?: 0.25 m, textElevations?: \"auto\" | true | false, \
-                 profile?: true, sections?: true, marks?: true (stake marks on the plan), sectionLines?: true, \
+                 pvi?: [[chainage, level, R?]…] (design line, see DUONGDO), rConvex?, rConcave?, profile?: true, sections?: true, marks?: true (stake marks on the plan), sectionLines?: true, \
                  hscale?: 1000, vscale?: 100, xscale?: 200 (cross sections), planScale?: 1000, columns?: 4, \
                  origin?: [x,y] (profile datum start; default below the drawing), sectionsOrigin?: [x,y], title?} \
                  → {stakes: [{name, chainage, ground, kind}], sections, surface: {points, triangles}, warnings, bounds}. Drawing unit: metre.",
@@ -610,16 +610,28 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
         point_param(p, "origin").unwrap_or_else(|| Vec2::new(base.min.x + label_w, base.min.y - margin - ((gmax - datum) * ex + 20.0 * kp)));
 
     let mut g = Gen::default();
+    let mut profile_entities = 0;
     let mut out_bounds = Bounds2::EMPTY;
     let mut profile_info = Value::Null;
     let mut below = prof_origin.y;
     if want_profile {
         let st: Vec<Stake> = stakes.iter().map(|(k, z)| Stake { name: k.name.clone(), ch: c0 + k.s, ground: *z, design: None }).collect();
-        let pp = json!({
+        let has_pvi = p.get("pvi").is_some_and(|v| !v.is_null());
+        let mut pp = json!({
             "hscale": hscale, "vscale": vscale, "datum": datum, "origin": [prof_origin.x, prof_origin.y],
-            "title": str_param(p, "title").unwrap_or("TRẮC DỌC TỰ NHIÊN"),
+            "title": str_param(p, "title").unwrap_or(if has_pvi { "TRẮC DỌC THIẾT KẾ" } else { "TRẮC DỌC TỰ NHIÊN" }),
         });
-        let r = draw_profile(&mut g, s, &st, &pp);
+        for key in ["pvi", "rConvex", "rConcave"] {
+            if let Some(v) = p.get(key) {
+                pp[key] = v.clone();
+            }
+        }
+        let mut pg = Gen::default();
+        let r = draw_profile(&mut pg, s, &st, &pp);
+        let hs = pg.commit_handles(s)?;
+        profile_entities = hs.len();
+        let profile_group = json!(super::duongdo::register_profile(s, hs, &r)?);
+        let profile_design = json!({ "designLevels": r["designLevels"], "curves": r["curves"], "warnings": r["warnings"] });
         if let Some(b) = r.get("bounds").and_then(Value::as_array) {
             for q in b {
                 if let Some(v) = point_value(q) {
@@ -628,7 +640,13 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         below = out_bounds.min.y.min(prof_origin.y);
-        profile_info = json!({ "origin": [prof_origin.x, prof_origin.y], "datum": datum, "length": r["length"] });
+        // Keep room for the design rows DUONGDO adds to the band later (Cao độ thiết kế,
+        // Đắp/Đào, Độ dốc dọc: 18 + 16 + 14 mm), so the redrawn band does not run into the
+        // cross sections.
+        if r["designLevels"].as_array().is_none_or(Vec::is_empty) {
+            below -= 48.0 * kp;
+        }
+        profile_info = json!({ "origin": [prof_origin.x, prof_origin.y], "datum": datum, "length": r["length"], "group": profile_group, "design": profile_design });
     }
     let mut sections_info = Value::Null;
     if !sections.is_empty() {
@@ -672,7 +690,7 @@ fn run_tractuyen(s: &mut Session, p: &Value) -> Result<Value> {
 
     // Commit in one go: VNLAYERS road set plus this command's layers.
     add_layers(s.doc_mut()?, &TUYEN_LAYERS);
-    let n = g.commit(s)?;
+    let n = g.commit(s)? + profile_entities;
 
     let list: Vec<Value> = stakes
         .iter()

@@ -10,6 +10,7 @@ mod blocktools;
 pub mod constraints;
 mod draw;
 mod draw2;
+pub mod duongdo;
 pub mod dynblock;
 mod edit;
 pub mod fields;
@@ -203,6 +204,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(xref::specs());
         v.extend(road::specs());
         v.extend(tuyen::specs());
+        v.extend(duongdo::specs());
         v.extend(vnmau::specs());
         v.extend(sinh::specs());
         v.extend(sinh_cau::specs());

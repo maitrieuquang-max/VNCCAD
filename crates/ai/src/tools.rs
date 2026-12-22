@@ -52,6 +52,7 @@ const GENERATORS: &[(&str, &str)] = &[
     ("bangthep", "Lập bảng thống kê thép"),
     ("tracdoc", "Vẽ trắc dọc"),
     ("tractuyen", "Vẽ trắc dọc, trắc ngang theo tuyến trên bình đồ"),
+    ("duongdo", "Vẽ đường đỏ thiết kế trên trắc dọc"),
 ];
 
 /// Commands an AI may never run from the chat: files, printing, scripts, LISP, the window.
@@ -234,8 +235,19 @@ fn generator_defs() -> Vec<ToolDef> {
                 "vscale": int("Tỷ lệ đứng 1:n, mặc định 100"),
                 "origin": point("Góc dưới trái [x, y]"),
                 "datum": num("Cao độ so sánh (m)"),
-                "title": text("Tên bản vẽ")
+                "title": text("Tên bản vẽ"),
+                "pvi": pvi_schema()
             })),
+        },
+        ToolDef {
+            name: "duongdo",
+            description: "Vẽ lại trắc dọc đã có (vẽ bằng tracdoc hoặc tractuyen) với đường đỏ thiết kế: đỉnh đổi dốc, đường cong đứng (R, T, P), cao độ thiết kế, đào đắp tại cọc, độ dốc dọc. Đơn vị: m.",
+            schema: json!({"type": "object", "properties": {
+                "pvi": pvi_schema(),
+                "profile": text("Tên nhóm trắc dọc VNCCAD_TD<n>; bỏ trống = trắc dọc vẽ sau cùng"),
+                "rConvex": num("Bán kính cong đứng lồi mặc định (m), 4000"),
+                "rConcave": num("Bán kính cong đứng lõm mặc định (m), 1500")
+            }, "required": ["pvi"]}),
         },
         ToolDef {
             name: "tractuyen",
@@ -249,10 +261,16 @@ fn generator_defs() -> Vec<ToolDef> {
                 "hscale": int("Tỷ lệ ngang trắc dọc 1:n, mặc định 1000"),
                 "vscale": int("Tỷ lệ đứng trắc dọc 1:n, mặc định 100"),
                 "xscale": int("Tỷ lệ trắc ngang 1:n, mặc định 200"),
-                "columns": int("Số cột trắc ngang, mặc định 4")
+                "columns": int("Số cột trắc ngang, mặc định 4"),
+                "pvi": pvi_schema()
             }, "required": ["alignment"]}),
         },
     ]
+}
+
+/// Grade points of a profile design line.
+fn pvi_schema() -> Value {
+    json!({"type": "array", "description": "Đường đỏ: các đỉnh đổi dốc [lý trình (m), cao độ thiết kế (m), bán kính cong đứng R (m, tùy chọn)], theo thứ tự lý trình", "items": {"type": "array", "items": {"type": "number"}}})
 }
 
 fn common_defs() -> Vec<ToolDef> {
