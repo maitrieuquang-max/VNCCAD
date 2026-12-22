@@ -54,6 +54,7 @@ const GENERATORS: &[(&str, &str)] = &[
     ("tractuyen", "Vẽ trắc dọc, trắc ngang theo tuyến trên bình đồ"),
     ("duongdo", "Vẽ đường đỏ thiết kế trên trắc dọc"),
     ("apmcn", "Áp mặt cắt điển hình lên trắc ngang, tính khối lượng đào đắp"),
+    ("danto", "Dàn trắc dọc, trắc ngang, bảng khối lượng vào khung tên"),
 ];
 
 /// Commands an AI may never run from the chat: files, printing, scripts, LISP, the window.
@@ -264,6 +265,16 @@ fn generator_defs() -> Vec<ToolDef> {
                 "cutSlope": num("Mái đào 1:m, mặc định 1"),
                 "width": num("Bề rộng lấy mặt đất mỗi bên tim (m), mặc định 40")
             }, "required": ["alignment"]}),
+        },
+        ToolDef {
+            name: "danto",
+            description: "Dàn trắc dọc (tractuyen/tracdoc/duongdo), trắc ngang và bảng khối lượng (apmcn) vào các tờ khung tên TCVN: mỗi tờ một layout với khung nhìn đúng tỷ lệ, số tờ, tên bản vẽ theo lý trình. In tất cả bằng publish.",
+            schema: json!({"type": "object", "properties": {
+                "profile": text("Tên nhóm trắc dọc VNCCAD_TD<n>; bỏ trống = trắc dọc vẽ sau cùng"),
+                "size": text("Khổ giấy A4, A3, A2, A1, A0; mặc định A3 (tự tăng khổ khi không vừa)"),
+                "parts": {"type": "array", "items": {"type": "string", "enum": ["profile", "sections", "table"]}, "description": "Phần cần dàn; mặc định cả ba"},
+                "fields": {"type": "object", "description": "Ô khung tên: DU_AN, HANG_MUC, DON_VI, CHU_NHIEM, CHU_TRI, KIEM_TRA, THIET_KE, NGAY, MA_DU_AN"}
+            }}),
         },
         ToolDef {
             name: "tractuyen",

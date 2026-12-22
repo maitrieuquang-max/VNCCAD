@@ -35,7 +35,7 @@ Mục tiêu: một phần mềm CAD dùng được cho kỹ sư Việt Nam, ch�
 | Ảnh nền | `IMAGEATTACH` (PNG, JPEG, BMP, TIFF), `IMAGE` (liệt kê, báo file thiếu); kéo-thả ảnh | Có world file (`.jgw/.pgw/.tfw/.wld`) thì đặt đúng tọa độ; lưu DXF đầy đủ IMAGEDEF |
 | PDF nền | `PDFATTACH` (`page`, `scale` = đơn vị bản vẽ/inch); kéo-thả PDF | Lưu DXF dạng PDFUNDERLAY + PDFDEFINITION |
 | Tham chiếu ngoài (Xref) | `XATTACH`, `XREF` (`list`, `reload`, `detach`, `bind`) | Tự nạp lại khi mở; layer/block phụ thuộc đặt tên `XREF\|TÊN` và không lưu vào file |
-| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
+| Cầu đường | `VNLAYERS` (bộ layer đường/cầu theo TCVN 8-20:2002), `TRACDOC`, `TRACNGANG`, `BANGKL`, `TRACTUYEN` (trắc dọc, trắc ngang theo tuyến kẻ trên bình đồ), `DUONGDO` (đường đỏ thiết kế), `APMCN` (áp mặt cắt điển hình, khối lượng đào đắp), `DANTO` (dàn trắc dọc, trắc ngang vào khung tên), xem mục riêng | Dán bảng số liệu từ Excel (tab, `;` hoặc `,`; số thập phân dấu phẩy; lý trình `Km1+250.5`) |
 | Tỷ lệ chú thích | `CANNOSCALE 1:100`; kiểu chữ/kích thước bật Annotative | Trong Model vẽ theo CANNOSCALE; trong viewport theo tỷ lệ viewport |
 | Bảng nét in CTB | `PLOTSTYLE monochrome`, `grayscale` hoặc `<file>.ctb`; kéo-thả `.ctb` | Áp màu, độ dày nét, độ đậm nhạt theo số màu khi PLOT/EXPORTPDF; file `.ctb` đặt cạnh bản vẽ hoặc trong `VNCCad/plotstyles` |
 | In theo vùng chọn | `PLOTWINDOW` (`VUNGIN`, `PW`): chọn 2 góc khung tên → khổ giấy A4…A0 → lưu PDF; `PAGESETUP` trong Model | Dùng cho bản vẽ đặt nhiều tờ trong Model. Hướng giấy theo hình dạng vùng in; thiết lập in của Model (khổ, vùng in, bảng nét) lưu trong file như AutoCAD |
@@ -304,6 +304,17 @@ VNCCad lấy cao độ đường đỏ tại từng cọc, áp mặt cắt đi�
 - **Bảng khối lượng** đào đắp theo diện tích trung bình giữa hai cọc, đặt dưới các trắc ngang, có dòng tổng.
 
 Khối lượng chưa trừ bóc hữu cơ, vét bùn, đánh cấp, chưa tính khuôn đường riêng và hệ số đầm nén; cọc mà mái taluy chưa chạm đất trong bề rộng trắc ngang được báo trong cảnh báo (tăng `width`). Tham số qua Claude/MCP hoặc script: `alignment` / `alignmentLayer`, `terrain` / `terrainLayers`, `profile`, `carriageway`, `shoulder`, `verge`, `fillSlope`, `cutSlope`, `crossfall`, `vergeSlope`, `layers`, `ditch` ({depth, bottom}), `width`, `xscale`, `columns`, `sectionsOrigin`.
+
+## Dàn trắc dọc, trắc ngang vào khung tên: `DANTO`
+
+Lệnh `DANTO` (gõ tắt `XEPTO`; menu Draw > Road > Profile & Sections on Sheets) dùng sau `TRACTUYEN` (và `DUONGDO`, `APMCN` nếu có). Gõ `DANTO`, chọn khổ giấy (mặc định A3), nhập tên dự án và hạng mục cho khung tên.
+
+VNCCad tạo mỗi tờ một layout (tên `TD1-TD01`, `TD1-TN01`, `TD1-KL01`…) có khung và khung tên TCVN (`KHUNGTEN`, đơn vị thiết kế ghi Công ty Cổ phần Xây dựng Việt Nguyên), số tờ / tổng số tờ, tỷ lệ, tên bản vẽ theo lý trình:
+- **Trắc dọc** tỷ lệ của trắc dọc (1:1000/1:100): cắt theo lý trình tại cọc, cọc ở chỗ cắt lặp lại ở đầu tờ sau; tờ nào cũng có cột tên hàng của bảng số liệu.
+- **Trắc ngang** tỷ lệ 1:200: xếp theo thứ tự cọc, mỗi tờ bao nhiêu mặt cắt vừa thì xếp bấy nhiêu, không cắt đôi mặt cắt nào.
+- **Bảng khối lượng** (của `APMCN`): ngắt giữa các dòng, tờ sau lặp lại tiêu đề và hàng đầu bảng.
+
+Hình trong model không bị dịch chuyển: mỗi tờ nhìn vào model qua khung nhìn đã khóa tỷ lệ (lớp `KHUNG_NHIN`, không in), nên sửa trắc dọc hay chạy lại `APMCN` thì tờ cập nhật theo; chạy lại `DANTO` thì thay các tờ cũ. In tất cả ra một file PDF nhiều trang bằng `PUBLISH`. Bản vẽ quá cao so với khổ đã chọn thì VNCCad tự dùng khổ lớn hơn và báo lại. Tham số qua Claude/MCP hoặc script: `profile`, `size`, `parts` (`profile`, `sections`, `table`), `fields`, `prefix`.
 
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 

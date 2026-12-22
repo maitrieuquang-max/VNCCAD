@@ -8,6 +8,7 @@ pub mod bedit;
 mod blocks;
 mod blocktools;
 pub mod constraints;
+pub mod danto;
 pub mod daodap;
 mod draw;
 mod draw2;
@@ -207,6 +208,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(tuyen::specs());
         v.extend(duongdo::specs());
         v.extend(daodap::specs());
+        v.extend(danto::specs());
         v.extend(vnmau::specs());
         v.extend(sinh::specs());
         v.extend(sinh_cau::specs());
