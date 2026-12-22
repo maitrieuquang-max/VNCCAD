@@ -18,6 +18,7 @@ pub mod credits;
 pub mod dcl_ui;
 pub mod dialogs;
 pub mod dyninput;
+pub mod forms;
 pub mod gpu;
 pub mod icons;
 pub mod inplace;

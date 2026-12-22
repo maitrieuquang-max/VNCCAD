@@ -18,6 +18,7 @@ mod edit;
 pub mod fields;
 pub mod file;
 pub mod flow;
+pub mod forms;
 pub mod geo;
 mod gripcmds;
 pub mod group;

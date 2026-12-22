@@ -325,6 +325,10 @@ Lệnh `XUATCOC` (gõ tắt `BANGCOC`; menu Draw > Road > Stake Table to Excel..
 
 Tọa độ lấy theo tim tuyến ở lớp `TIM_TUYEN` (không có lớp đó thì lệnh hỏi chọn tim tuyến, Enter để bỏ qua tọa độ). Số đọc lại từ hình trắc dọc nên lý trình làm tròn tới cm. Tham số qua Claude/MCP hoặc script: `profile`, `alignment` / `alignmentLayer`, `path`.
 
+## Hộp thoại nhập thông số cho lệnh sinh bản vẽ
+
+Gõ `MCNDH` (mặt cắt ngang điển hình), `VNCAU` (bố trí chung cầu), `THEPDAM` (cốt thép dầm) hoặc `THEPBE` (cốt thép bệ cọc), hay chọn trong menu Draw, VNCCad mở hộp thoại: các ô thông số chia nhóm, bên phải là hình xem trước vẽ lại ngay khi sửa số. Bấm **Vẽ vào bản vẽ** để vẽ (một lần Ctrl+Z bỏ được), **Mặc định** để về số mặc định. Số thập phân gõ dấu phẩy hay dấu chấm đều được; số ngoài giới hạn được đưa về giới hạn và báo dưới hình. Không cần trợ lý AI. Gõ `-MCNDH` (có dấu trừ) hoặc gọi qua script, Claude/MCP thì chạy thẳng không mở hộp thoại.
+
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 
 | Lệnh | Cách dùng |

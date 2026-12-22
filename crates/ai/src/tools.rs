@@ -76,6 +76,7 @@ const DENIED: &[&str] = &[
     "exportpdf",
     "exportkml",
     "exportkmz",
+    "xuatcoc",
     "importkml",
     "wblock",
     "bsave",
