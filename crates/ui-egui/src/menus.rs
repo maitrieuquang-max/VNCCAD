@@ -29,6 +29,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.toggle.menubar", "In-window Menu Bar", &["Window", "In-window Menu Bar"], None),
     ("ui.hidepalettes", "Hide Palettes", &["Window", "Hide Palettes"], None),
     ("ui.resetpalettes", "Reset Palettes", &["Window", "Reset Palettes"], None),
+    ("ui.language", "Giao diện tiếng Việt / English", &["Window", "Giao diện tiếng Việt / English"], None),
     ("ui.start", "Start", &["Window", "Start"], None),
     ("ui.dialog.layers", "Layer Properties Manager", &["Window", "Layers"], None),
     ("ui.dialog.blocks", "Blocks", &["Window", "Blocks"], None),
@@ -112,6 +113,19 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
                 Some(p) => app.open_path(&p),
                 None => app.session.audit_next_open = false,
             }
+            Ok(Value::Null)
+        }
+        // VNCCad: switch the interface between Vietnamese and English (saved for next time).
+        "ui.language" => {
+            let vi = match params.get("vi").and_then(Value::as_bool) {
+                Some(v) => v,
+                None => !crate::i18n::is_vietnamese(),
+            };
+            crate::i18n::set_vietnamese(vi);
+            if let Some(set) = app.services.prefs_set.as_ref() {
+                set(crate::i18n::PREF, if vi { "vi" } else { "en" });
+            }
+            app.session.echo(if vi { "Giao diện: tiếng Việt." } else { "Interface: English." });
             Ok(Value::Null)
         }
         // VNCCad: bytes made by a command (EXPORTKMZ): a download on the web, a save dialog on
@@ -498,6 +512,20 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
         if !menu.is_empty() {
             add(menu, label, id, *sc, true);
         }
+    }
+    // VNCCad: labels in the interface language (ids unchanged).
+    fn translate(e: &mut Entry) {
+        match e {
+            Entry::Item { label, .. } => *label = crate::i18n::tr(label).to_string(),
+            Entry::Sub { label, children } => {
+                *label = crate::i18n::tr(label).to_string();
+                children.iter_mut().for_each(translate);
+            }
+        }
+    }
+    for (name, entries) in out.iter_mut() {
+        *name = crate::i18n::tr(name).to_string();
+        entries.iter_mut().for_each(translate);
     }
     out
 }

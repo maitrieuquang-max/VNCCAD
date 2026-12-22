@@ -88,6 +88,9 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     if !app.vd.aliases_loaded {
         app.vd.aliases_loaded = true;
         load_aliases(app);
+        // VNCCad: the interface language chosen last time (Vietnamese unless English was picked).
+        let lang = app.services.prefs_get.as_ref().and_then(|g| g(crate::i18n::PREF));
+        crate::i18n::set_vietnamese(lang.as_deref() != Some("en"));
         crate::opts::load_saved(app);
     }
     // VNCCad: the DWG version chosen in OPTIONS applies to every drawing, once.

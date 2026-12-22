@@ -20,6 +20,7 @@ pub mod dialogs;
 pub mod dyninput;
 pub mod forms;
 pub mod gpu;
+pub mod i18n;
 pub mod icons;
 pub mod inplace;
 pub mod layers;

@@ -336,7 +336,13 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
             }
             None => {
                 if app.cmd.buffer.is_empty() {
-                    p.text(pos2(x, bar.center().y), egui::Align2::LEFT_CENTER, "Type a command", egui::FontId::proportional(12.5), t.text_faint);
+                    p.text(
+                        pos2(x, bar.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::tr("Type a command"),
+                        egui::FontId::proportional(12.5),
+                        t.text_faint,
+                    );
                 }
             }
         }

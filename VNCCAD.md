@@ -329,6 +329,10 @@ Tọa độ lấy theo tim tuyến ở lớp `TIM_TUYEN` (không có lớp đó 
 
 Gõ `MCNDH` (mặt cắt ngang điển hình), `VNCAU` (bố trí chung cầu), `THEPDAM` (cốt thép dầm) hoặc `THEPBE` (cốt thép bệ cọc), hay chọn trong menu Draw, VNCCad mở hộp thoại: các ô thông số chia nhóm, bên phải là hình xem trước vẽ lại ngay khi sửa số. Bấm **Vẽ vào bản vẽ** để vẽ (một lần Ctrl+Z bỏ được), **Mặc định** để về số mặc định. Số thập phân gõ dấu phẩy hay dấu chấm đều được; số ngoài giới hạn được đưa về giới hạn và báo dưới hình. Không cần trợ lý AI. Gõ `-MCNDH` (có dấu trừ) hoặc gọi qua script, Claude/MCP thì chạy thẳng không mở hộp thoại.
 
+## Giao diện tiếng Việt
+
+VNCCad mở bằng giao diện tiếng Việt: menu, bộ công cụ bên trái, chú thích nút trên thanh công cụ và thanh trạng thái, bảng Lớp và Thuộc tính, dòng lệnh. Đổi sang tiếng Anh (hoặc ngược lại) ở menu **Cửa sổ > Giao diện tiếng Việt / English**; lựa chọn được nhớ cho lần sau. Tên lệnh (LINE, TRACTUYEN…), lệnh tắt, script và LISP giữ nguyên. Một số hộp thoại cũ (Quản lý lớp, Thiết lập vẽ, Tùy chọn…) vẫn còn chữ tiếng Anh. Trên macOS, thanh menu hệ thống đổi ngôn ngữ sau khi mở lại VNCCad.
+
 ## Google Earth: xuất KMZ/KML, nhập KML/KMZ, hệ tọa độ VN-2000
 
 | Lệnh | Cách dùng |
